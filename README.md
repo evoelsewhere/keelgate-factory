@@ -33,7 +33,7 @@ A fail returns the ticket to `spec` or `build`, twice at most. The third fail br
 
 *   **Begin:** put the label `stage:triage` on an issue of keelgate, or `stage:spec` to choose the way yourself. It takes triage rights there, so an issue of an outsider starts nothing.
 *   **Begin by itself:** turn on the trigger `factory-new`. Then each new issue of a member goes to `coordinator` at once. Leave it off if you also file issues that nobody should work on yet.
-*   **Answer or decide:** write a comment that mentions `@keelgate-bot`, such as "@keelgate-bot yes, go on" or "@keelgate-bot send it back, the list needs a search". `coordinator` carries it out. It takes requests from people who can write to the repository.
+*   **Answer or decide:** write a comment that mentions `@keelgate-bot`, such as "@keelgate-bot yes, go on" or "@keelgate-bot send it back, the list needs a search". "@keelgate-bot review this" on any pull request has it checked, also on one of your own. `coordinator` carries it out. It takes requests from people who can write to the repository.
 *   **Stop:** remove the stage label, and stop the run in keelgate.
 
 ## How it works

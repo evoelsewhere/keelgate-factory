@@ -517,6 +517,20 @@ class FlowTest(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "waits for a person"):
             self.split()
 
+    def test_pull_request_without_an_issue_is_checked_and_its_branch_left_alone(self):
+        self.gh.issue(2, body="A small fix", pull={"head": {"sha": "a" * 40}, "base": {"ref": "main"}})
+        self.flow.send(2, "build-check", self.gh.say(2, "khuonghung", f"{MENTION} review this PR"), "Review it.")
+        self.assertEqual(self.labels(2), ["stage:build-check"])
+        self.judge(2, "build-verifier", "fail")
+        self.judge(2, "risk-reviewer")
+        self.assertEqual(self.labels(2), ["stage:build-check", "needs:human"], "the builder does not start by itself")
+        self.flow.send(2, "build", self.gh.say(2, "khuonghung", f"{MENTION} fix it"), "Fix it.")
+        self.push(2, "b")
+        self.flow.built(2, "Fixed.")
+        for agent in ("build-verifier", "risk-reviewer", "qa", "po"):
+            self.judge(2, agent)
+        self.assertEqual(self.labels(2), ["stage:merge"])
+
     def test_person_sends_a_ticket_to_triage_and_not_to_parts(self):
         self.gh.issue(1)
         self.flow.send(1, "triage", self.gh.say(1, "khuonghung", f"{MENTION} start"), "Start it.")

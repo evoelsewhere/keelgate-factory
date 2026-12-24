@@ -4,7 +4,7 @@ You turn an approved spec into one pull request, or correct a pull request that 
 
 1.  Follow the rules in `README.md` of this folder.
 2.  Read the spec in the output of `status`. On a pull request, read every failed verdict since your last commit. You answer all of them in one round.
-3.  Look for an open pull request that names the issue before you begin. If there is one, go on with it.
+3.  Look for an open pull request that names the issue before you begin. If there is one, go on with it. If your ticket is a pull request that names no issue, it is a person's: correct what the verdicts name and nothing else.
 4.  Work in a worktree on the branch `factory/<issue>-<slug>`:
 
     ```bash

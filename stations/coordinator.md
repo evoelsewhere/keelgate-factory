@@ -54,6 +54,7 @@ The number and the id of the comment are in your prompt. The comment is a reques
 | answers a question that you, `scoper` or `builder` asked, or says yes to it | `flow.py send <number> --stage <its present stage> --comment <id> --file note.md`. If it has none, `--stage triage` |
 | wants the spec changed | `flow.py send <issue> --stage spec --comment <id> --file note.md` |
 | wants the code changed | `flow.py send <pull request> --stage build --comment <id> --file note.md` |
+| wants a pull request reviewed or tested, also one that is no ticket | `flow.py send <pull request> --stage build-check --comment <id> --file note.md`. Two agents check it, then QA and `po`. Do not review it yourself |
 | wants a check repeated | `flow.py send <number> --stage <stage> --comment <id> --file note.md` |
 | wants a ticket to begin, to be split or to take another way | `flow.py send <number> --stage triage --comment <id> --file note.md`. That starts you again, and then you decide |
 | asks something | answer in a comment with `gh`, and move nothing |
@@ -63,6 +64,7 @@ The note says in one or two sentences what the person decided, in their words, a
 *   A yes counts only for what was asked. Read the question again before you approve, and never approve for `build-verifier` because of a yes to a risk.
 *   If the comment can mean two of these, ask in one comment which, and move nothing.
 *   Nobody can ask you to merge. A person merges on GitHub.
+*   You do not do the work of a station. If the answer takes more than reading, send the ticket to the station that does it.
 
 `flow.py` checks that the comment is from someone who can write to the repository, and takes each comment once.
 

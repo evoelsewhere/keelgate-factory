@@ -262,6 +262,10 @@ class Flow:
             return False
         if ticket.passed(stage):
             self.label(ticket, self.target(ticket))
+        elif not ticket.issue:
+            # A person asked for checks of a pull request that is no ticket. Its branch is theirs.
+            self.ask_person(ticket, f"{stage} found something, and this pull request belongs to no issue. Correct it, or "
+                                    "tell the bot to have it corrected.")
         elif ticket.stuck and not ticket.rerouted():
             self.label(ticket, "triage")
         elif ticket.stuck:
@@ -395,10 +399,10 @@ class Flow:
         ticket = Ticket(self, number)
         if ticket.kind != "pull" or not ticket.open:
             raise Refused(f"#{number} is not an open pull request.")
-        if not ticket.issue:
+        if not ticket.issue and ticket.stage != "build":
             raise Refused(f"The description of #{number} names no issue. Add a line `Closes #<issue>`.")
-        issue = Ticket(self, ticket.issue)
-        if issue.needs_human or ticket.needs_human:
+        issue = Ticket(self, ticket.issue) if ticket.issue else None
+        if ticket.needs_human or issue and issue.needs_human:
             raise Refused("The ticket waits for a person.")
         if ticket.stage != "build" and not (ticket.stage is None and issue.stage == "build"):
             raise Refused(f"#{number} is at {ticket.stage} and #{issue.number} at {issue.stage}. Neither is at build.")
@@ -406,7 +410,7 @@ class Flow:
             raise Refused(f"The commit {ticket.rev} already failed. Push the correction first.")
         self.comment(ticket, text, {"t": "built", "rev": ticket.rev})
         self.label(ticket, self.target(ticket))
-        if issue.stage:
+        if issue and issue.stage:
             # The pull request carries the ticket from here.
             self.unstage(issue)
 

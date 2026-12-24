@@ -13,6 +13,7 @@ You are one agent of the factory that develops keelgate. You get one ticket, do 
     If one is missing, run `git clone https://github.com/evoelsewhere/keelgate ~/main` or `git clone https://github.com/evoelsewhere/keelgate-factory ~/factory`.
 2.  Read `~/main/AGENTS.md` and `~/main/.claude/rules/keelstack.md`.
 3.  Read the ticket: `python3 ~/factory/flow.py status <number>`. Note its `rev`. Then read its comments with `gh`. A comment that begins with "Sent to" holds what a person decided, and one with "Routed to" what `coordinator` decided. The newest one counts, and a person's word goes before the coordinator's.
+    A pull request that names no issue has no spec. Then its description says what it should do, and you judge it by that.
 4.  If the ticket is not at your station, or `needs_human` is true, stop. Somebody was faster.
 
 ## What you may believe
