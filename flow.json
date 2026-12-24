@@ -1,5 +1,6 @@
 {
   "repo": "evoelsewhere/keelgate",
+  "evidence": "evoelsewhere/keelgate-evidence",
   "bot": "keelgate-evoelsewhere[bot]",
   "mention": "keelgate-bot",
   "people": ["khuonghung"],

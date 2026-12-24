@@ -38,7 +38,7 @@ All agents write as one bot, so a record says which agent wrote it and does not 
 
 | File | Holds |
 | --- | --- |
-| [`flow.json`](flow.json) | the stages, their agents and limits, the bot, the people to ask and the project |
+| [`flow.json`](flow.json) | the stages, their agents and limits, the bot, the people to ask, the repository for pictures and the project |
 | [`flow.py`](flow.py) | the moves. `python3 flow.py --help` lists them |
 | [`stations/`](stations/README.md) | what each agent does |
 | [`keelgate/`](keelgate/agents.yaml) | the agents, their sandboxes and the triggers |
@@ -46,12 +46,16 @@ All agents write as one bot, so a record says which agent wrote it and does not 
 
 `python3 -m unittest` runs the tests. They need PyYAML.
 
+## Pictures
+
+`builder` and `qa` show what they built and saw. GitHub's API takes no attachment for a comment, so `flow.py picture` commits a picture to the repository that `flow.json` names under `evidence`. It holds nothing else: the right to write there changes no code and no rule. A comment on a public pull request shows the pictures to everyone only when that repository is public too, so the agents use invented data. Without the repository the agents describe what they saw.
+
 ## Turn it on
 
 Do the steps in this order. Until step 5 nothing starts by itself.
 
 1.  **Protect `main`, in both repositories.** A merge into keelgate deploys to the live server, and there the right to push branches is also the right to merge. A merge here changes the agents and what they may do. Add a ruleset for `main` on GitHub: a pull request is required, with one approval, dismissed by new commits, from someone other than the last pusher, with the checks of CI, and without a bypass for the App.
-2.  **Give the GitHub App what it needs.** Repository permissions: contents, issues, pull requests and commit statuses to write, checks and actions to read. Organization permission: projects to write. Events: `issues`, `issue_comment` and `pull_request`. An App that the console made lacks the projects permission. Leave `workflows` out. Install it on both repositories: the import and the agents read this one.
+2.  **Give the GitHub App what it needs.** Repository permissions: contents, issues, pull requests and commit statuses to write, checks and actions to read. Organization permission: projects to write. Events: `issues`, `issue_comment` and `pull_request`. An App that the console made lacks the projects permission. Leave `workflows` out. Install it on both repositories, since the import and the agents read this one, and on the one for pictures.
 3.  **Fill in `flow.json`:** `bot` is the App's login with `[bot]` at the end, which writes the comments. `mention` is the account that people name in a comment. GitHub does not suggest an App's name while you type, so it is a user account of its own. `keelgate/triggers.yaml` names it too. `people` are the logins to ask.
 4.  **Make the labels,** with `gh` signed in as someone who may write to the repository:
 

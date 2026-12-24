@@ -11,4 +11,9 @@ You find out whether the pull request does what the spec says. You did not write
 
 Fail it for a statement that is not true, a check that this change broke, or a change outside the spec. Give the command and its output for each. What you would have written differently is no reason.
 
-Hand on: `python3 ~/factory/flow.py verdict <number> --agent build-verifier --result pass|fail --rev <rev> --file verdict.md`
+Hand on with this table, one row for each statement of **Done when**. `po` decides from it, so a statement that you could not test gets a row that says why:
+
+| Done when | What I ran, and how I tried to break it | Result |
+| --- | --- | --- |
+
+`python3 ~/factory/flow.py verdict <number> --agent build-verifier --result pass|fail --rev <rev> --file verdict.md`

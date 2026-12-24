@@ -7,6 +7,8 @@ pull request. See README.md in this folder.
 """
 
 import argparse
+import base64
+import hashlib
 import json
 import os
 import re
@@ -21,6 +23,8 @@ MARK = "<!-- keelgate-flow "
 RECORD = re.compile(r"<!-- keelgate-flow (\{.*\}) -->\s*\Z")
 CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b", re.IGNORECASE)
 MAX_COMMENT = 60000
+PICTURES = {".png", ".jpg", ".jpeg", ".gif"}
+MAX_PICTURE = 3_000_000
 
 
 class Refused(Exception):
@@ -108,11 +112,9 @@ class Ticket:
         return out
 
     def results(self, stage):
-        """Result by agent for the present revision. A person's word stands for every agent of the stage."""
-        here = {v["agent"]: v["result"] for v in self.verdicts(stage) if v["rev"] == self.rev}
-        if here.get("person") == "pass":
-            return dict.fromkeys(self.flow.stage(stage)["agents"], "pass")
-        return here
+        """Result by agent for the present revision. A person's word stands for the agents it was given for."""
+        return {agent: v["result"] for v in self.verdicts(stage) if v["rev"] == self.rev
+                for agent in v.get("for", [v["agent"]])}
 
     def passed(self, stage):
         results = self.results(stage)
@@ -318,18 +320,50 @@ class Flow:
         self.comment(ticket, f"Sent to {stage} for @{by}.\n\n{text}", {"t": "sent", "stage": stage, "by": by, "comment": comment})
         self.label(ticket, stage, again=True)
 
-    def approve(self, number, comment, text):
-        """Records a person's yes for the ticket's present check."""
+    def approve(self, number, comment, text, instead=()):
+        """Records a person's yes in place of the verdicts it accepts. The other agents of the stage still judge."""
         ticket = Ticket(self, number)
         by = self.asked(ticket, comment)
         stage = ticket.stage
         if stage not in self.checks(ticket.kind):
-            raise Refused(f"#{number} is at {stage}, where there is nothing to approve.")
-        self.comment(ticket, f"**{stage}: approved by @{by}**\n\n{text}",
-                     {"t": "verdict", "stage": stage, "agent": "person", "result": "pass", "rev": ticket.rev, "by": by,
-                      "comment": comment})
+            raise Refused(f"#{number} is at {stage}, where there is nothing to approve. If the person answered a question, "
+                          f"use send --stage {stage}, which starts the station again with the answer.")
+        agents = self.stage(stage)["agents"]
+        if not instead and len(agents) > 1:
+            raise Refused(f"{stage} has {' and '.join(agents)}. Name with --agent whose finding the person accepts.")
+        instead = list(instead or agents)
+        for agent in instead:
+            if agent not in agents:
+                raise Refused(f"{stage} is not a station of {agent}.")
+        self.comment(ticket, f"**{stage}: approved by @{by}** in place of {' and '.join(instead)}\n\n{text}",
+                     {"t": "verdict", "stage": stage, "agent": "person", "for": instead, "result": "pass", "rev": ticket.rev,
+                      "by": by, "comment": comment})
         ticket = Ticket(self, number)
-        self.label(ticket, self.target(ticket))
+        rest = [name for name in ticket.labels if name != HUMAN]
+        self.gh.call("PUT", f"{self.repo}/issues/{number}/labels", {"labels": rest})
+        self.project(ticket, self.stage(stage)["status"])
+        self.settle(number, stage)
+
+    def picture(self, number, path, alt):
+        """Stores a picture in the evidence repository and prints the Markdown that shows it. GitHub's API takes no
+        attachment, and a commit in the developed repository would need the right that also merges."""
+        path = Path(path)
+        if path.suffix.lower() not in PICTURES:
+            raise Refused(f"{path.name} is not a picture. Take {', '.join(sorted(PICTURES))}.")
+        data = path.read_bytes()
+        if len(data) > MAX_PICTURE:
+            raise Refused(f"{path.name} has {len(data)} bytes. A picture may have {MAX_PICTURE}. Make it smaller.")
+        # The same picture gets the same name, so a second run stores nothing twice.
+        name = f"{number}/{hashlib.sha256(data).hexdigest()[:12]}{path.suffix.lower()}"
+        repo = self.config["evidence"]
+        try:
+            self.gh.call("PUT", f"/repos/{repo}/contents/{name}", {
+                "message": f"Evidence for #{number}", "content": base64.b64encode(data).decode("ascii")})
+        except ApiError as err:
+            if err.status != 422:
+                raise
+        alt = alt.replace("[", "(").replace("]", ")")
+        self.say(f"![{alt}](https://github.com/{repo}/blob/main/{name}?raw=true)")
 
     def asked(self, ticket, comment):
         """The login of the comment's author, who must be allowed to write to the repository. An agent cannot say that
@@ -429,8 +463,13 @@ def parser():
     cmd = add("send", "coordinator: send the ticket to a stage for a person")
     cmd.add_argument("--stage", required=True)
     cmd.add_argument("--comment", required=True, type=int, help="the id of the person's comment")
-    cmd = add("approve", "coordinator: record a person's yes for the present check")
+    cmd = add("approve", "coordinator: record a person's yes in place of an agent's verdict")
     cmd.add_argument("--comment", required=True, type=int, help="the id of the person's comment")
+    cmd.add_argument("--agent", action="append", default=[],
+                     help="whose finding the person accepts, where a stage has more than one agent. Repeat it for both")
+    cmd = add("picture", "store a picture and print the Markdown that shows it in a comment", text=False)
+    cmd.add_argument("picture", help="a PNG, JPEG or GIF")
+    cmd.add_argument("--alt", required=True, help="what it shows, in a few words")
     add("watch", "watcher: move, restart or hand over what stands still", number=False, text=False)
     add("labels", "make the labels in the repository", number=False, text=False)
     return top
@@ -451,7 +490,8 @@ def main(argv=None):
             case "verdict": flow.verdict(args.number, args.agent, args.result, args.rev, text)
             case "human": flow.human(args.number, text)
             case "send": flow.send(args.number, args.stage, args.comment, text)
-            case "approve": flow.approve(args.number, args.comment, text)
+            case "approve": flow.approve(args.number, args.comment, text, args.agent)
+            case "picture": flow.picture(args.number, args.picture, args.alt)
             case "watch": flow.watch()
             case "labels": flow.labels()
     except Refused as err:

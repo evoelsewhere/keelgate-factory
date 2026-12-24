@@ -14,7 +14,7 @@ A person can approve a spec in your place. If the spec changes what keelgate is,
 
 1.  Read the spec, the verdicts of build check and QA, and the diff.
 2.  Go through **Done when** line by line and name the evidence for each. Evidence is a verdict that ran it. A sentence of the builder is not.
-3.  Open what QA recorded. Judge words, defaults and empty states as someone who sees the page for the first time.
+3.  Look at the pictures of the builder and of QA. For the one at `blob/main/<path>` run `gh api -H 'Accept: application/vnd.github.raw' repos/evoelsewhere/keelgate-evidence/contents/<path> > shot.png` and open the file. A change that can be seen and has no picture is a line without evidence. Judge words, defaults and empty states as someone who sees the page for the first time.
 4.  Pass it when each line has evidence and nothing outside the spec came along. Fail it with the line that is missing.
 
 Write the comment for the person who merges: what changes for users, what to look at, and what happens on deployment. A merge to `main` deploys to the live server.

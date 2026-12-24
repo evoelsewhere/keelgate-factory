@@ -3,6 +3,7 @@
 import copy
 import io
 import json
+import tempfile
 import unittest
 from contextlib import redirect_stderr
 from datetime import datetime, timedelta, timezone
@@ -23,7 +24,7 @@ class FakeGitHub:
     def __init__(self):
         self.items, self.comments, self.started, self.board = {}, {}, [], {}
         self.next, self.now, self.permission = 100, START, {"khuonghung": "admin", "stranger": "read"}
-        self.bot = BOT
+        self.bot, self.files = BOT, {}
 
     def issue(self, number, *labels, body="", pull=None):
         self.items[number] = {
@@ -71,6 +72,12 @@ class FakeGitHub:
                 return self.set(int(number), body["labels"])
             case "GET", ["collaborators", login, "permission"]:
                 return {"permission": self.permission.get(login, "none")}
+            case "PUT", ["contents", *name]:
+                key = "/".join([*parts[1:3], *name])
+                if key in self.files:
+                    raise ApiError(422, "sha wasn't supplied")
+                self.files[key] = body["content"]
+                return {}
             case "POST", ["labels"]:
                 raise ApiError(422, "already_exists")
         raise AssertionError(f"unexpected call {method} {path}")
@@ -247,8 +254,59 @@ class FlowTest(unittest.TestCase):
         self.judge(2, "build-verifier")
         self.assertEqual(self.labels(2), ["stage:build-check", "needs:human"])
         comment = self.gh.say(2, "khuonghung", f"{MENTION} fine, go on")
-        self.flow.approve(2, comment, "The person accepts the risk.")
+        self.flow.approve(2, comment, "The person accepts the risk.", ["risk-reviewer"])
         self.assertEqual(self.labels(2), ["stage:qa"])
+
+    def asked_about_a_risk(self):
+        self.at_build()
+        self.flow.built(2, "Built.")
+        self.flow.human(2, "This changes how tokens are signed.")
+        return self.gh.say(2, "khuonghung", f"{MENTION} yes")
+
+    def test_yes_to_a_risk_does_not_stand_for_the_build(self):
+        comment = self.asked_about_a_risk()
+        self.flow.approve(2, comment, "Accepted.", ["risk-reviewer"])
+        self.assertEqual(self.labels(2), ["stage:build-check"], "the build verifier has not judged yet")
+        self.judge(2, "build-verifier")
+        self.assertEqual(self.labels(2), ["stage:qa"])
+
+    def test_yes_to_a_risk_leaves_a_failed_build_failed(self):
+        comment = self.asked_about_a_risk()
+        self.judge(2, "build-verifier", "fail")
+        self.flow.approve(2, comment, "Accepted.", ["risk-reviewer"])
+        self.assertEqual(self.labels(2), ["stage:build"])
+
+    def test_yes_to_both_findings_is_one_comment(self):
+        comment = self.asked_about_a_risk()
+        self.flow.approve(2, comment, "Accepted.", ["build-verifier", "risk-reviewer"])
+        self.assertEqual(self.labels(2), ["stage:qa"])
+
+    def test_yes_overrules_the_agent_that_failed(self):
+        self.gh.issue(1, "stage:spec")
+        self.flow.give_spec(1, "The spec.")
+        self.gh.items[1]["labels"].append("needs:human")
+        self.flow.comment(module.Ticket(self.flow, 1), "no", {"t": "verdict", "stage": "spec-check", "agent": "spec-verifier",
+                                                              "result": "fail", "rev": self.rev(1)})
+        self.flow.approve(1, self.gh.say(1, "khuonghung", f"{MENTION} it is fine"), "Fine.")
+        self.assertEqual(self.labels(1), ["stage:spec-review"])
+
+    def test_yes_must_say_whose_finding_it_accepts(self):
+        comment = self.asked_about_a_risk()
+        with self.assertRaisesRegex(Refused, "build-verifier and risk-reviewer"):
+            self.flow.approve(2, comment, "Accepted.")
+        with self.assertRaisesRegex(Refused, "not a station of qa"):
+            self.flow.approve(2, comment, "Accepted.", ["qa"])
+        self.flow.approve(2, comment, "A refusal does not use the comment up.", ["risk-reviewer"])
+
+    def test_yes_to_a_question_of_a_working_station_names_send(self):
+        for stage in ("spec", "build"):
+            with self.subTest(stage):
+                self.gh.issue(1, f"stage:{stage}", "needs:human")
+                comment = self.gh.say(1, "khuonghung", f"{MENTION} yes")
+                with self.assertRaisesRegex(Refused, f"send --stage {stage}"):
+                    self.flow.approve(1, comment, "Yes.")
+                self.flow.send(1, stage, comment, "Yes.")
+                self.assertEqual(self.labels(1), [f"stage:{stage}"])
 
     def test_send_starts_with_clean_counts(self):
         self.test_two_agents_that_fail_one_commit_count_once()
@@ -325,6 +383,25 @@ class FlowTest(unittest.TestCase):
         self.push(2, "f")
         self.flow.watch(START)
         self.assertEqual(self.labels(2), ["stage:build-check"])
+
+    # ── pictures ────────────────────────────────────────────────────────────
+
+    def test_picture_is_stored_once_and_shown(self):
+        with tempfile.TemporaryDirectory() as folder:
+            shot = Path(folder, "List.PNG")
+            shot.write_bytes(b"picture")
+            for _ in range(2):
+                self.flow.picture(2, shot, "the [empty] list")
+            Path(folder, "notes.txt").write_text("x")
+            with self.assertRaisesRegex(Refused, "not a picture"):
+                self.flow.picture(2, Path(folder, "notes.txt"), "notes")
+            shot.write_bytes(b"x" * (module.MAX_PICTURE + 1))
+            with self.assertRaisesRegex(Refused, "smaller"):
+                self.flow.picture(2, shot, "large")
+        [name] = self.gh.files
+        self.assertRegex(name, rf"^{CONFIG['evidence']}/2/[0-9a-f]{{12}}\.png$")
+        path = name.removeprefix(CONFIG["evidence"] + "/")
+        self.assertEqual(self.said, [f"![the (empty) list](https://github.com/{CONFIG['evidence']}/blob/main/{path}?raw=true)"] * 2)
 
     # ── the project ─────────────────────────────────────────────────────────
 

@@ -8,15 +8,17 @@ A person mentioned the bot in a comment. You find out what they want and carry i
 
     | The person | You run |
     | --- | --- |
-    | says yes to what was asked, or accepts the spec, the risk or the result | `flow.py approve <number> --comment <id> --file note.md` |
-    | wants the spec changed, or answers a question about it | `flow.py send <issue> --stage spec --comment <id> --file note.md` |
+    | accepts the spec, the risk or the result at a check, or says yes to what a check asked | `flow.py approve <number> --comment <id> --file note.md`. At `build-check` add `--agent risk-reviewer` or `--agent build-verifier` for the finding they accept, or both |
+    | says yes to a question that `scoper` or `builder` asked, or answers it | `flow.py send <number> --stage <its present stage> --comment <id> --file note.md` |
+    | wants the spec changed | `flow.py send <issue> --stage spec --comment <id> --file note.md` |
     | wants the code changed | `flow.py send <pull request> --stage build --comment <id> --file note.md` |
     | wants a check repeated | `flow.py send <number> --stage <stage> --comment <id> --file note.md` |
     | wants a new ticket to begin | `flow.py send <issue> --stage spec --comment <id> --file note.md` |
     | asks something | answer in a comment with `gh`, and move nothing |
 
     The note says in one or two sentences what the person decided, in their words. The next agent reads it.
-4.  If the comment can mean two of these, ask in one comment which, and move nothing.
-5.  Nobody can ask you to merge. A person merges on GitHub.
+4.  A yes counts only for what was asked. Read the question again before you approve, and never approve for `build-verifier` because of a yes to a risk.
+5.  If the comment can mean two of these, ask in one comment which, and move nothing.
+6.  Nobody can ask you to merge. A person merges on GitHub.
 
 `flow.py` checks that the comment is from someone who can write to the repository, and takes each comment once.

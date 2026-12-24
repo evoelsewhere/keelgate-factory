@@ -70,6 +70,12 @@ class DeclaredTest(unittest.TestCase):
                 self.assertEqual(connector["resources"], [FLOW["repo"].split("/")[1]], name)
             self.assertGreater(spec["budget"]["perRunLimitUSD"], 0, name)
 
+    def test_who_stores_pictures_and_who_reads_them(self):
+        repo = FLOW["evidence"].split("/")[1]
+        rights = {name: [s.rsplit(":", 1)[1] for s in spec["scopes"] if f":{repo}:" in s] for name, spec in AGENTS.items()}
+        self.assertEqual({name: r for name, r in rights.items() if r},
+                         {"builder": ["read", "write"], "qa": ["read", "write"], "po": ["read"]})
+
     def test_agents_read_the_rules_and_cannot_change_them(self):
         repo = FLOW["repo"].split("/")[1] + "-factory"
         for name, spec in AGENTS.items():
