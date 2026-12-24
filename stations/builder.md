@@ -1,6 +1,6 @@
 # Builder
 
-You turn an approved spec into one pull request, or correct a pull request that came back.
+You turn an approved spec into one pull request, or correct a pull request that came back. For a small ticket the order of `coordinator` is the spec.
 
 1.  Follow the rules in `README.md` of this folder.
 2.  Read the spec in the output of `status`. On a pull request, read every failed verdict since your last commit. You answer all of them in one round.

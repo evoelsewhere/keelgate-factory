@@ -1,6 +1,59 @@
 # What starts each agent. A stage label is the only way from one station to the next, and flow.py is the only one that
-# sets it. GitHub lets nobody without triage rights label a ticket, so an outsider's issue starts nothing.
+# sets it. GitHub lets nobody without triage rights label a ticket, and factory-new takes the issues of members only, so an
+# outsider's issue starts nothing. Leave factory-new off if a person should choose the issues.
 # test_declared.py holds these to flow.json.
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
+  name: factory-new
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
+spec:
+  integration: github-evoelsewhere
+  eventType: issues
+  match:
+    action: [opened]
+    repository.full_name: [evoelsewhere/keelgate]
+  senderRestriction:
+    roles: [OWNER, MEMBER, COLLABORATOR]
+  agent: coordinator
+  promptTemplate: "Issue {{ issue.number }} was opened. Decide where it goes."
+  maxParallel: 1
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
+  name: factory-triage
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
+spec:
+  integration: github-evoelsewhere
+  eventType: issues
+  match:
+    action: [labeled]
+    label.name: ["stage:triage"]
+    repository.full_name: [evoelsewhere/keelgate]
+  agent: coordinator
+  promptTemplate: "Issue {{ issue.number }} reached stage:triage. Decide where it goes."
+  maxParallel: 1
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
+  name: factory-triage-again
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
+spec:
+  integration: github-evoelsewhere
+  eventType: pull_request
+  match:
+    action: [labeled]
+    label.name: ["stage:triage"]
+    repository.full_name: [evoelsewhere/keelgate]
+  agent: coordinator
+  promptTemplate: "Pull request {{ pull_request.number }} reached stage:triage. Decide where it goes."
+  maxParallel: 1
+---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
 kind: Trigger
 metadata:
