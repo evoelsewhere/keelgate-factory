@@ -92,6 +92,8 @@ spec:
     # The project board belongs to the organization, so this right cannot be held to one repository.
     - connection:github-evoelsewhere:org_projects:write
     - connection:github-evoelsewhere:contents:keelgate-factory:read
+    # Pictures of what was built.
+    - connection:github-evoelsewhere:contents:keelgate-evidence:read
   budget: {limitUSD: 60, resetCadence: monthly, perRunLimitUSD: 2}
   maxConcurrentRuns: 2
 ---
@@ -121,6 +123,9 @@ spec:
     # The project board belongs to the organization, so this right cannot be held to one repository.
     - connection:github-evoelsewhere:org_projects:write
     - connection:github-evoelsewhere:contents:keelgate-factory:read
+    # Pictures of what was built.
+    - connection:github-evoelsewhere:contents:keelgate-evidence:read
+    - connection:github-evoelsewhere:contents:keelgate-evidence:write
   budget: {limitUSD: 300, resetCadence: monthly, perRunLimitUSD: 15}
   maxConcurrentRuns: 1
 ---
@@ -209,6 +214,9 @@ spec:
     # The project board belongs to the organization, so this right cannot be held to one repository.
     - connection:github-evoelsewhere:org_projects:write
     - connection:github-evoelsewhere:contents:keelgate-factory:read
+    # Pictures of what was built.
+    - connection:github-evoelsewhere:contents:keelgate-evidence:read
+    - connection:github-evoelsewhere:contents:keelgate-evidence:write
   budget: {limitUSD: 100, resetCadence: monthly, perRunLimitUSD: 5}
   maxConcurrentRuns: 1
 ---
@@ -249,10 +257,10 @@ metadata:
     keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
 spec:
   displayName: Coordinator
-  description: Carries out what a person asks for in a comment.
+  description: Decides where each ticket goes, splits large ones, gets stuck ones going and answers people.
   framework: claude-code
   identityMode: autonomous
-  model: {family: anthropic, name: claude-sonnet-5-6, reasoningEffort: medium}
+  model: {family: anthropic, name: claude-sonnet-5-6, reasoningEffort: high}
   systemPrompt: |
     You are the agent `coordinator` of the factory that develops keelgate.
     Read ~/factory/stations/README.md and then ~/factory/stations/coordinator.md, and follow them.
@@ -267,5 +275,5 @@ spec:
     # The project board belongs to the organization, so this right cannot be held to one repository.
     - connection:github-evoelsewhere:org_projects:write
     - connection:github-evoelsewhere:contents:keelgate-factory:read
-  budget: {limitUSD: 30, resetCadence: monthly, perRunLimitUSD: 1}
+  budget: {limitUSD: 60, resetCadence: monthly, perRunLimitUSD: 2}
   maxConcurrentRuns: 2

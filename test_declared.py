@@ -22,8 +22,9 @@ class DeclaredTest(unittest.TestCase):
     def test_each_stage_starts_its_agents(self):
         started = {(t["match"]["label.name"][0], t["eventType"], t["agent"])
                    for t in TRIGGERS.values() if "label.name" in t.get("match", {})}
-        wanted = {("stage:" + s["name"], {"issue": "issues", "pull": "pull_request"}[s["on"]], agent)
-                  for s in FLOW["stages"] for agent in s["agents"]}
+        events = {"issue": ["issues"], "pull": ["pull_request"], "both": ["issues", "pull_request"]}
+        wanted = {("stage:" + s["name"], event, agent)
+                  for s in FLOW["stages"] for agent in s["agents"] for event in events[s["on"]]}
         # The first build starts on the issue, where there is no pull request yet.
         wanted.add(("stage:build", "issues", "builder"))
         self.assertEqual(started, wanted)
@@ -36,6 +37,11 @@ class DeclaredTest(unittest.TestCase):
     def test_comment_trigger_names_the_bot_and_takes_members_only(self):
         spec = TRIGGERS["factory-comment"]
         self.assertEqual(spec["matchContains"]["comment.body"], ["@" + FLOW["mention"]])
+        self.assertEqual(spec["senderRestriction"]["roles"], ["OWNER", "MEMBER", "COLLABORATOR"])
+
+    def test_new_issue_of_a_member_goes_to_the_coordinator(self):
+        spec = TRIGGERS["factory-new"]
+        self.assertEqual((spec["eventType"], spec["match"]["action"], spec["agent"]), ("issues", ["opened"], "coordinator"))
         self.assertEqual(spec["senderRestriction"]["roles"], ["OWNER", "MEMBER", "COLLABORATOR"])
 
     def test_every_agent_has_a_station_and_a_trigger(self):
@@ -75,6 +81,12 @@ class DeclaredTest(unittest.TestCase):
                 self.assertNotIn("workflows:write", connector["actions"])
                 self.assertEqual(connector["resources"], [FLOW["repo"].split("/")[1]], name)
             self.assertGreater(spec["budget"]["perRunLimitUSD"], 0, name)
+
+    def test_who_stores_pictures_and_who_reads_them(self):
+        repo = FLOW["evidence"].split("/")[1]
+        rights = {name: [s.rsplit(":", 1)[1] for s in spec["scopes"] if f":{repo}:" in s] for name, spec in AGENTS.items()}
+        self.assertEqual({name: r for name, r in rights.items() if r},
+                         {"builder": ["read", "write"], "qa": ["read", "write"], "po": ["read"]})
 
     def test_agents_read_the_rules_and_cannot_change_them(self):
         repo = FLOW["repo"].split("/")[1] + "-factory"

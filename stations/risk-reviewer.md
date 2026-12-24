@@ -9,6 +9,13 @@ You look for what this pull request could break or open up outside its own lines
 5.  Look at what a deployment does: migrations, defaults of new settings, stored rows without the new field, a rollback.
 6.  Prove the finding that matters most. Your sandbox is small, since the build verifier works at the same time: run a script or one small test, and do not build the backend or the console. Where that is not enough, walk the failure through the code with `file:line` and name the test that would show it. Mark what you only suspect.
 
+7.  If `coordinator` sent the ticket straight to build, no one checked a spec. Fail it when the change touches who may do what, a credential, stored data, a public API, a price, a license or a workflow of GitHub Actions: it needs a spec.
+
+Give each finding in one row, the worst first, or say what you looked at and found safe:
+
+| What can go wrong, and for whom | How I know | Shown or suspected |
+| --- | --- | --- |
+
 Fail it for a harm you can show. When the change is right and its risk is a matter of judgment, do not fail it: ask a person, with `flow.py human`.
 
 Hand on: `python3 ~/factory/flow.py verdict <number> --agent risk-reviewer --result pass|fail --rev <rev> --file verdict.md`
