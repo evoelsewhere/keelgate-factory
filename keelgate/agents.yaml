@@ -4,6 +4,8 @@
 #
 # Before the first apply, set `model` to virtual models that exist and `budget` to what you want to spend.
 # A right to write does not include the right to read, so an agent that writes names both.
+# GitHub takes a comment or a label on a pull request only with pulls:write. issues:write covers issues alone. So each agent
+# that acts on a pull request has both. pulls:write does not merge: that takes contents:write.
 # Only the builder may write contents. That right also merges, so main needs a ruleset that asks for a person's
 # approval. No agent may change workflow files.
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -84,7 +86,7 @@ spec:
     - {name: factory-desk, default: true}
   connectors:
     - connection: github-evoelsewhere
-      actions: [contents:read, issues:read, issues:write, pulls:read, ci:read]
+      actions: [contents:read, issues:read, issues:write, pulls:read, pulls:write, ci:read]
       resources: [keelgate]
   scopes:
     # The project board belongs to the organization, so this right cannot be held to one repository.
@@ -142,7 +144,7 @@ spec:
     - {name: factory-dev, default: true}
   connectors:
     - connection: github-evoelsewhere
-      actions: [contents:read, issues:read, issues:write, pulls:read, ci:read]
+      actions: [contents:read, issues:read, issues:write, pulls:read, pulls:write, ci:read]
       resources: [keelgate]
   scopes:
     # The project board belongs to the organization, so this right cannot be held to one repository.
@@ -172,7 +174,7 @@ spec:
     - {name: factory-desk, default: true}
   connectors:
     - connection: github-evoelsewhere
-      actions: [contents:read, issues:read, issues:write, pulls:read, ci:read]
+      actions: [contents:read, issues:read, issues:write, pulls:read, pulls:write, ci:read]
       resources: [keelgate]
   scopes:
     # The project board belongs to the organization, so this right cannot be held to one repository.
@@ -201,7 +203,7 @@ spec:
     - {name: factory-dev, default: true}
   connectors:
     - connection: github-evoelsewhere
-      actions: [contents:read, issues:read, issues:write, pulls:read, ci:read]
+      actions: [contents:read, issues:read, issues:write, pulls:read, pulls:write, ci:read]
       resources: [keelgate]
   scopes:
     # The project board belongs to the organization, so this right cannot be held to one repository.
@@ -230,7 +232,7 @@ spec:
     - {name: factory-desk, default: true}
   connectors:
     - connection: github-evoelsewhere
-      actions: [contents:read, issues:read, issues:write, pulls:read, ci:read]
+      actions: [contents:read, issues:read, issues:write, pulls:read, pulls:write, ci:read]
       resources: [keelgate]
   scopes:
     # The project board belongs to the organization, so this right cannot be held to one repository.
@@ -259,7 +261,7 @@ spec:
     - {name: factory-desk, default: true}
   connectors:
     - connection: github-evoelsewhere
-      actions: [contents:read, issues:read, issues:write, pulls:read, ci:read]
+      actions: [contents:read, issues:read, issues:write, pulls:read, pulls:write, ci:read]
       resources: [keelgate]
   scopes:
     # The project board belongs to the organization, so this right cannot be held to one repository.
