@@ -1,0 +1,20 @@
+{
+  "repo": "evoelsewhere/keelgate",
+  "bot": "keelgate-evoelsewhere[bot]",
+  "mention": "keelgate-bot",
+  "people": ["khuonghung"],
+  "returns": 2,
+  "restarts": 1,
+  "project": {"org": "evoelsewhere", "number": null, "field": "Status"},
+  "stages": [
+    {"name": "spec",        "on": "issue", "agents": ["scoper"],                          "stuck_minutes": 60,  "status": "Spec"},
+    {"name": "spec-check",  "on": "issue", "agents": ["spec-verifier"],                   "stuck_minutes": 60,  "status": "Spec"},
+    {"name": "spec-review", "on": "issue", "agents": ["po"],                              "stuck_minutes": 30,  "status": "Spec"},
+    {"name": "build",       "on": "pull",  "agents": ["builder"],                         "stuck_minutes": 180, "status": "Build"},
+    {"name": "build-check", "on": "pull",  "agents": ["build-verifier", "risk-reviewer"], "stuck_minutes": 90,  "status": "Check"},
+    {"name": "qa",          "on": "pull",  "agents": ["qa"],                              "stuck_minutes": 90,  "status": "Check"},
+    {"name": "review",      "on": "pull",  "agents": ["po"],                              "stuck_minutes": 30,  "status": "Review"},
+    {"name": "merge",       "on": "pull",  "agents": [],                                  "stuck_minutes": 0,   "status": "Ready to merge"}
+  ],
+  "human_status": "Needs a person"
+}

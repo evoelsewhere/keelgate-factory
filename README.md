@@ -1,0 +1,72 @@
+# keelgate factory
+
+The agents that develop [keelgate](https://github.com/evoelsewhere/keelgate), and the rules they work by. The tickets and the code are in that repository. A label there moves a ticket from station to station, and each label starts the next agent. A person merges.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/factory-dark.svg">
+  <img src="assets/factory-light.svg" alt="The factory. On the issue: spec, spec check and spec review. On the pull request: build, build check, QA and review. A failed check returns the ticket, twice at most. A person merges, and answers when an agent asks. A watcher restarts stuck tickets, a coordinator carries out comments, and a project board shows the stage." width="100%">
+</picture>
+
+| Stage | Where | Who | What happens |
+| --- | --- | --- | --- |
+| `stage:spec` | issue | `scoper` | writes the spec as a comment |
+| `stage:spec-check` | issue | `spec-verifier` | tests its claims |
+| `stage:spec-review` | issue | `po`, or a person | approves it |
+| `stage:build` | issue, then pull request | `builder` | opens or corrects the pull request |
+| `stage:build-check` | pull request | `build-verifier` and `risk-reviewer` | run it, and look for harm |
+| `stage:qa` | pull request | `qa` | uses the change |
+| `stage:review` | pull request | `po`, or a person | accepts it |
+| `stage:merge` | pull request | a person | merges on GitHub |
+
+A fail returns the ticket to `spec` or `build`, twice at most. The third fail, or a call that is not an agent's to make, sets `needs:human` and names a person. `watcher` looks for tickets that stand still, every hour from 8 to 22, starts them again once and then asks a person.
+
+## Use it
+
+*   **Begin:** put the label `stage:spec` on an issue of keelgate. It takes triage rights there, so an issue of an outsider starts nothing.
+*   **Answer or decide:** write a comment that mentions `@keelgate-bot`, such as "@keelgate-bot yes, go on" or "@keelgate-bot send it back, the list needs a search". `coordinator` carries it out. It takes requests from people who can write to the repository.
+*   **Stop:** remove the stage label, and stop the run in keelgate.
+
+## How it works
+
+`flow.py` is the only one that moves a label. An agent posts its verdict with it, `flow.py` sets the next label, GitHub sends the event, and a trigger starts the next agent.
+
+*   **The comments are the state.** The last line of each comment of the bot holds a record that GitHub does not show. Records in comments of anyone else do not count.
+*   **A verdict is for one revision:** the spec comment, or the head commit. A new commit goes through every check again.
+*   **The rules come from here,** from the default branch: `flow.py` and [the stations](stations/README.md). The agents can read this repository and not write it, so no ticket and no pull request of keelgate can change the rules it is judged by. [keelstack](https://github.com/evoelsewhere/keelgate/blob/main/.claude/rules/keelstack.md), how code is written, stays with the code.
+
+All agents write as one bot, so a record says which agent wrote it and does not prove it. That is why the last step is a person's.
+
+| File | Holds |
+| --- | --- |
+| [`flow.json`](flow.json) | the stages, their agents and limits, the bot, the people to ask and the project |
+| [`flow.py`](flow.py) | the moves. `python3 flow.py --help` lists them |
+| [`stations/`](stations/README.md) | what each agent does |
+| [`keelgate/`](keelgate/agents.yaml) | the agents, their sandboxes and the triggers |
+| [`keelgate.yml`](keelgate.yml) | what keelgate imports from here |
+
+`python3 -m unittest` runs the tests. They need PyYAML.
+
+## Turn it on
+
+Do the steps in this order. Until step 5 nothing starts by itself.
+
+1.  **Protect `main`, in both repositories.** A merge into keelgate deploys to the live server, and there the right to push branches is also the right to merge. A merge here changes the agents and what they may do. Add a ruleset for `main` on GitHub: a pull request is required, with one approval, dismissed by new commits, from someone other than the last pusher, with the checks of CI, and without a bypass for the App.
+2.  **Give the GitHub App what it needs.** Repository permissions: contents, issues, pull requests and commit statuses to write, checks and actions to read. Organization permission: projects to write. Events: `issues`, `issue_comment` and `pull_request`. An App that the console made lacks the projects permission. Leave `workflows` out. Install it on both repositories: the import and the agents read this one.
+3.  **Fill in `flow.json`:** `bot` is the App's login with `[bot]` at the end, which writes the comments. `mention` is the account that people name in a comment. GitHub does not suggest an App's name while you type, so it is a user account of its own. `keelgate/triggers.yaml` names it too. `people` are the logins to ask.
+4.  **Make the labels,** with `gh` signed in as someone who may write to the repository:
+
+    ```bash
+    python3 flow.py labels
+    ```
+5.  **Import the agents.** In `keelgate/agents.yaml`, set `model` to virtual models that your keelgate has, and the budgets to what you want to spend. Then, in the console, open **Agents**, choose **Import from repository** and pick this repository. It reads [`keelgate.yml`](keelgate.yml), shows what would change and imports it. The triggers use the GitHub integration of the console with the name `github-evoelsewhere`. New triggers are turned off: turn them on under **Triggers**.
+
+    With **Sync automatically**, a merge into the default branch changes the agents within about a minute, up to the rights of the person who turned it on. So do step 1 first.
+
+    `keelgate apply` works too. The files then need an `Integration` named `github-evoelsewhere` that is declared in a file as well. Copy the three files into the directory that you apply already, beside your tenant: it deletes what its directory no longer declares. It leaves items that came from a repository alone.
+6.  **Try it** with a small issue, and read what each station wrote before you give it a second one.
+
+The sizes in `keelgate/environments.yaml` fit a host with 7.2 GiB for agents. A workshop run takes 5.6 GiB with its agent and its services, a desk run 1.5, so one of each fits. A run that finds no room waits, and a sandbox waits for 10 minutes. Give the factory one ticket at a time on such a host. On a larger one, raise `size`, let `risk-reviewer` use `factory-dev` too, and raise `maxConcurrentRuns`.
+
+## Show it on a project board
+
+The labels are the state, and a board can show them. Create a project in the organization with a single select field `Status` and the options `Spec`, `Build`, `Check`, `Review`, `Ready to merge` and `Needs a person`. Set `project.number` in `flow.json` to its number. `flow.py` then adds each issue and moves it. If the board cannot be written, it prints a warning and the ticket goes on. Moving a card by hand moves nothing.

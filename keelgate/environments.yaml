@@ -1,0 +1,49 @@
+# The two sandboxes of the factory. factory-dev builds and tests keelgate, factory-desk reads and writes tickets.
+# A run holds 1 GiB for its agent beside the sandbox and its services. The server has 7.2 GiB for agents: one
+# factory-dev (5.6 with its agent) and one factory-desk (1.5) fit together, two of factory-dev do not.
+# The setup script clones two default branches: ~/main is keelgate, with the keelstack skills, and ~/factory is this
+# repository, with flow.py and the station rules. It runs with the rights of the agent.
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Environment
+metadata:
+  name: factory-dev
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
+spec:
+  displayName: Factory workshop
+  description: Go, Node, PostgreSQL, Redis and Chromium, for building and testing keelgate.
+  sandboxImage: keelgate-go
+  size: {cpu: "2", memory: 4Gi, disk: 10Gi}
+  software:
+    - {name: node, version: "24"}
+    - {name: postgresql, version: "18"}
+    - {name: redis}
+    - {name: chromium}
+    # make check scans for secrets with it.
+    - {name: gitleaks}
+  setupScript: |
+    git clone https://github.com/evoelsewhere/keelgate ~/main
+    git clone https://github.com/evoelsewhere/keelgate-factory ~/factory
+  egressHosts:
+    - proxy.golang.org
+    - sum.golang.org
+    - storage.googleapis.com
+    - registry.npmjs.org
+    # The console loads its fonts from Google when it builds.
+    - fonts.googleapis.com
+    - fonts.gstatic.com
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Environment
+metadata:
+  name: factory-desk
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
+spec:
+  displayName: Factory desk
+  description: Git, gh and Python with little memory, for agents that only read code and move tickets. Not for builds.
+  sandboxImage: keelgate-base
+  size: {cpu: "1", memory: 512Mi, disk: 5Gi}
+  setupScript: |
+    git clone https://github.com/evoelsewhere/keelgate ~/main
+    git clone https://github.com/evoelsewhere/keelgate-factory ~/factory

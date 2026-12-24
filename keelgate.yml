@@ -1,0 +1,5 @@
+# What keelgate imports from this repository: Agents, then "Import from repository".
+version: 1
+name: Factory
+resources:
+  - keelgate

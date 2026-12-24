@@ -1,0 +1,467 @@
+#!/usr/bin/env python3
+"""Moves a ticket from station to station. The factory's agents call it, and nothing else moves a stage label.
+
+Each verdict is a comment of the bot. Its last line holds a record that only this script writes and reads, so the
+comments are the whole state. A verdict counts for one revision: the spec comment on an issue, the head commit on a
+pull request. See README.md in this folder.
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+PREFIX = "stage:"
+HUMAN = "needs:human"
+MARK = "<!-- keelgate-flow "
+RECORD = re.compile(r"<!-- keelgate-flow (\{.*\}) -->\s*\Z")
+CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b", re.IGNORECASE)
+MAX_COMMENT = 60000
+
+
+class Refused(Exception):
+    """The ticket is not in a state that allows the command. The agent stops and changes nothing."""
+
+
+class ApiError(Exception):
+    def __init__(self, status, message):
+        super().__init__(f"GitHub answered {status}: {message}")
+        self.status = status
+
+
+class GitHub:
+    """GitHub's REST API through gh, which the sandbox's proxy signs in."""
+
+    def call(self, method, path, body=None):
+        cmd = ["gh", "api", "--method", method, path]
+        if body is not None:
+            cmd += ["--input", "-"]
+        done = subprocess.run(cmd, input=None if body is None else json.dumps(body), capture_output=True,
+                              text=True, encoding="utf-8", timeout=60)
+        if done.returncode != 0:
+            found = re.search(r"HTTP (\d{3})", done.stderr)
+            raise ApiError(int(found.group(1)) if found else 0, done.stderr.strip()[:500])
+        return json.loads(done.stdout) if done.stdout.strip() else None
+
+    def pages(self, path):
+        page, out = 1, []
+        while True:
+            got = self.call("GET", f"{path}{'&' if '?' in path else '?'}per_page=100&page={page}")
+            out += got
+            if len(got) < 100:
+                return out
+            page += 1
+
+
+class Ticket:
+    """An issue or a pull request, with the records its comments hold."""
+
+    def __init__(self, flow, number):
+        self.flow, self.number = flow, number
+        item = flow.gh.call("GET", f"{flow.repo}/issues/{number}")
+        self.id, self.open, self.title, self.body = item["id"], item["state"] == "open", item["title"], item["body"] or ""
+        self.url = item["html_url"]
+        self.labels = [label["name"] for label in item["labels"]]
+        self.kind = "pull" if item.get("pull_request") else "issue"
+        pull = flow.gh.call("GET", f"{flow.repo}/pulls/{number}") if self.kind == "pull" else None
+        self.records, self.spec = [], None
+        for comment in flow.gh.pages(f"{flow.repo}/issues/{number}/comments"):
+            # Anyone can write a comment that looks like a record. Only the bot's count.
+            if comment["user"]["login"] != flow.config["bot"]:
+                continue
+            found = RECORD.search(comment["body"] or "")
+            if not found:
+                continue
+            record = json.loads(found.group(1))
+            self.records.append(record)
+            if record["t"] == "spec":
+                self.spec = {"id": comment["id"], "url": comment["html_url"], "body": comment["body"][:found.start()].strip()}
+        self.rev = pull["head"]["sha"] if pull else str(self.spec["id"]) if self.spec else None
+        self.base = pull["base"]["ref"] if pull else None
+        closes = CLOSES.search(self.body) if pull else None
+        self.issue = int(closes.group(1)) if closes else None if pull else number
+
+    @property
+    def stage(self):
+        stages = [name[len(PREFIX):] for name in self.labels if name.startswith(PREFIX)]
+        if len(stages) > 1:
+            raise Refused(f"#{self.number} has more than one stage label: {', '.join(stages)}. A person must remove one.")
+        return stages[0] if stages else None
+
+    @property
+    def needs_human(self):
+        return HUMAN in self.labels
+
+    def verdicts(self, stage):
+        """The verdicts of a stage that still count, oldest first. Sending a ticket to a stage clears that stage and
+        the ones after it."""
+        out = []
+        for record in self.records:
+            if record["t"] == "sent" and self.flow.index(record["stage"]) <= self.flow.index(stage):
+                out = []
+            elif record["t"] == "verdict" and record["stage"] == stage:
+                out.append(record)
+        return out
+
+    def results(self, stage):
+        """Result by agent for the present revision. A person's word stands for every agent of the stage."""
+        here = {v["agent"]: v["result"] for v in self.verdicts(stage) if v["rev"] == self.rev}
+        if here.get("person") == "pass":
+            return dict.fromkeys(self.flow.stage(stage)["agents"], "pass")
+        return here
+
+    def passed(self, stage):
+        results = self.results(stage)
+        return all(results.get(agent) == "pass" for agent in self.flow.stage(stage)["agents"])
+
+    def failed_revisions(self):
+        """The revisions that failed since a person last sent the ticket on. Two agents that fail one revision count
+        once."""
+        revs = set()
+        for record in self.records:
+            if record["t"] == "sent":
+                revs = set()
+            elif record["t"] == "verdict" and record["result"] == "fail":
+                revs.add(record["rev"])
+        return revs
+
+    def restarts(self, stage):
+        count = 0
+        for record in self.records:
+            if record["t"] == "sent":
+                count = 0
+            elif record["t"] == "restart" and record["stage"] == stage and record["rev"] == self.rev:
+                count += 1
+        return count
+
+
+class Flow:
+    def __init__(self, config, gh, say=print):
+        self.config, self.gh, self.say = config, gh, say
+        self.repo = f"/repos/{config['repo']}"
+        self.names = [s["name"] for s in config["stages"]]
+
+    # ── the stations ────────────────────────────────────────────────────────
+
+    def index(self, name):
+        return self.names.index(name)
+
+    def stage(self, name):
+        if name not in self.names:
+            raise Refused(f"There is no stage {name}. The stages are {', '.join(self.names)}.")
+        return self.config["stages"][self.index(name)]
+
+    def checks(self, kind):
+        """The stages that judge the work of the first one, in order: on an issue the spec, on a pull request the
+        build."""
+        return [s["name"] for s in self.config["stages"] if s["on"] == kind and s["agents"]][1:]
+
+    def work(self, kind):
+        return next(s["name"] for s in self.config["stages"] if s["on"] == kind)
+
+    def target(self, ticket):
+        """The first check the present revision has not passed, or the stage after the last check."""
+        for name in self.checks(ticket.kind):
+            if not ticket.passed(name):
+                return name
+        return self.names[self.index(self.checks(ticket.kind)[-1]) + 1]
+
+    # ── writing ─────────────────────────────────────────────────────────────
+
+    def comment(self, ticket, text, record):
+        # A quoted record must not read as one.
+        text = text.strip().replace(MARK, "<!- keelgate-flow ")
+        if len(text) > MAX_COMMENT:
+            raise Refused(f"The text has {len(text)} characters. A comment holds {MAX_COMMENT}. Shorten it.")
+        body = f"{text}\n\n{MARK}{json.dumps(record, sort_keys=True)} -->"
+        made = self.gh.call("POST", f"{self.repo}/issues/{ticket.number}/comments", {"body": body})
+        if made["user"]["login"] != self.config["bot"]:
+            raise Refused(f"The comment came from {made['user']['login']}, and flow.json names {self.config['bot']} as the "
+                          "bot. Records of another account do not count. Correct flow.json.")
+        return made
+
+    def label(self, ticket, stage, again=False):
+        """Makes stage the ticket's only stage label, in one call. GitHub sends the event that starts the next agent
+        only when a label is new, so a second run of a stage takes the label off first."""
+        others = [name for name in ticket.labels if not name.startswith(PREFIX) and name != HUMAN]
+        new = PREFIX + stage
+        if new in ticket.labels and again:
+            self.gh.call("PUT", f"{self.repo}/issues/{ticket.number}/labels", {"labels": others})
+        self.gh.call("PUT", f"{self.repo}/issues/{ticket.number}/labels", {"labels": [*others, new]})
+        ticket.labels = [*others, new]
+        self.say(f"#{ticket.number} is now at {new}.")
+        self.project(ticket, self.stage(stage)["status"])
+
+    def ask_person(self, ticket, why):
+        people = " ".join("@" + p for p in self.config["people"])
+        self.comment(ticket, f"**This needs a person.** {why}\n\n{people} Reply with a comment that mentions the bot, "
+                             "and say what to do.", {"t": "human", "stage": ticket.stage, "rev": ticket.rev})
+        self.gh.call("POST", f"{self.repo}/issues/{ticket.number}/labels", {"labels": [HUMAN]})
+        self.say(f"#{ticket.number} waits for a person.")
+        self.project(ticket, self.config["human_status"])
+
+    def project(self, ticket, status):
+        """Shows the station on the project board. The labels are the state, so a board that cannot be written stops
+        nothing."""
+        project = self.config["project"]
+        if not project["number"] or not ticket.issue:
+            return
+        base = f"/orgs/{project['org']}/projectsV2/{project['number']}"
+        try:
+            field = next(f for f in self.gh.pages(f"{base}/fields") if f["name"] == project["field"])
+            option = next(o["id"] for o in field["options"] if o["name"]["raw"].lower() == status.lower())
+            issue = ticket.id if ticket.kind == "issue" else self.gh.call("GET", f"{self.repo}/issues/{ticket.issue}")["id"]
+            item = self.gh.call("POST", f"{base}/items", {"type": "Issue", "id": issue})
+            self.gh.call("PATCH", f"{base}/items/{item['id']}", {"fields": [{"id": field["id"], "value": option}]})
+        except StopIteration:
+            self.say(f"warning: the project has no option {status!r} in its field {project['field']!r}.")
+        except (ApiError, KeyError, TypeError) as err:
+            self.say(f"warning: the project was not updated: {err}")
+
+    # ── moving ──────────────────────────────────────────────────────────────
+
+    def settle(self, number, stage):
+        """Moves the ticket when every agent of its stage has judged the present revision."""
+        ticket = Ticket(self, number)
+        if ticket.stage != stage or ticket.needs_human:
+            return False
+        results = ticket.results(stage)
+        waiting = [a for a in self.stage(stage)["agents"] if a not in results]
+        if waiting:
+            self.say(f"#{number} stays at {stage}. It waits for {', '.join(waiting)}.")
+            return False
+        if ticket.passed(stage):
+            self.label(ticket, self.target(ticket))
+        elif len(ticket.failed_revisions()) > self.config["returns"]:
+            self.ask_person(ticket, f"It failed {len(ticket.failed_revisions())} times, last at {stage}.")
+        else:
+            self.label(ticket, self.work(ticket.kind))
+        return True
+
+    # ── commands ────────────────────────────────────────────────────────────
+
+    def status(self, number):
+        ticket = Ticket(self, number)
+        out = {
+            "number": number, "kind": ticket.kind, "url": ticket.url, "title": ticket.title, "open": ticket.open,
+            "stage": ticket.stage, "needs_human": ticket.needs_human, "rev": ticket.rev, "issue": ticket.issue,
+            "failed_revisions": len(ticket.failed_revisions()), "returns_allowed": self.config["returns"],
+            "verdicts": {name: ticket.results(name) for name in self.checks(ticket.kind)},
+        }
+        spec = ticket.spec if ticket.kind == "issue" else Ticket(self, ticket.issue).spec if ticket.issue else None
+        out["spec"] = spec
+        self.say(json.dumps(out, indent=2, ensure_ascii=False))
+
+    def give_spec(self, number, text):
+        ticket = self.at(number, "spec")
+        self.comment(ticket, text, {"t": "spec"})
+        ticket = Ticket(self, number)
+        self.label(ticket, self.target(ticket))
+
+    def built(self, number, text):
+        ticket = Ticket(self, number)
+        if ticket.kind != "pull" or not ticket.open:
+            raise Refused(f"#{number} is not an open pull request.")
+        if not ticket.issue:
+            raise Refused(f"The description of #{number} names no issue. Add a line `Closes #<issue>`.")
+        issue = Ticket(self, ticket.issue)
+        if issue.needs_human or ticket.needs_human:
+            raise Refused("The ticket waits for a person.")
+        if ticket.stage != "build" and not (ticket.stage is None and issue.stage == "build"):
+            raise Refused(f"#{number} is at {ticket.stage} and #{issue.number} at {issue.stage}. Neither is at build.")
+        if any("fail" in ticket.results(name).values() for name in self.checks("pull")):
+            raise Refused(f"The commit {ticket.rev} already failed. Push the correction first.")
+        self.comment(ticket, text, {"t": "built", "rev": ticket.rev})
+        self.label(ticket, self.target(ticket))
+        if issue.stage:
+            # The pull request carries the ticket from here.
+            rest = [name for name in issue.labels if not name.startswith(PREFIX)]
+            self.gh.call("PUT", f"{self.repo}/issues/{issue.number}/labels", {"labels": rest})
+
+    def verdict(self, number, agent, result, rev, text):
+        ticket = Ticket(self, number)
+        stage = ticket.stage
+        if stage not in self.checks(ticket.kind) or agent not in self.stage(stage)["agents"]:
+            raise Refused(f"#{number} is at {stage}, which is not a station of {agent}.")
+        if rev != ticket.rev:
+            self.say(f"#{number} changed while you worked: you judged {rev}, and it is at {ticket.rev}.")
+            if not ticket.needs_human:
+                target = self.target(ticket)
+                self.label(ticket, target, again=target == stage)
+            raise Refused("Your verdict was not recorded. The new revision gets its own run.")
+        if agent not in ticket.results(stage):
+            title = "passed" if result == "pass" else "did not pass"
+            self.comment(ticket, f"**{stage}: {title}** ({agent}, `{rev[:12]}`)\n\n{text}",
+                         {"t": "verdict", "stage": stage, "agent": agent, "result": result, "rev": rev})
+        self.settle(number, stage)
+
+    def human(self, number, why):
+        ticket = Ticket(self, number)
+        if ticket.needs_human:
+            raise Refused(f"#{number} already waits for a person.")
+        self.ask_person(ticket, why)
+
+    def send(self, number, stage, comment, text):
+        """Carries out what a person asked: the ticket goes to a stage and starts with clean counts."""
+        ticket = Ticket(self, number)
+        by = self.asked(ticket, comment)
+        target = self.stage(stage)
+        if stage == "merge":
+            raise Refused("A ticket reaches merge through its checks. Use approve for a check a person overrules.")
+        if target["on"] != ticket.kind and not (ticket.kind == "issue" and stage == "build"):
+            raise Refused(f"{stage} is a stage of {'a pull request' if target['on'] == 'pull' else 'an issue'}, and "
+                          f"#{number} is not one.")
+        self.comment(ticket, f"Sent to {stage} for @{by}.\n\n{text}", {"t": "sent", "stage": stage, "by": by, "comment": comment})
+        self.label(ticket, stage, again=True)
+
+    def approve(self, number, comment, text):
+        """Records a person's yes for the ticket's present check."""
+        ticket = Ticket(self, number)
+        by = self.asked(ticket, comment)
+        stage = ticket.stage
+        if stage not in self.checks(ticket.kind):
+            raise Refused(f"#{number} is at {stage}, where there is nothing to approve.")
+        self.comment(ticket, f"**{stage}: approved by @{by}**\n\n{text}",
+                     {"t": "verdict", "stage": stage, "agent": "person", "result": "pass", "rev": ticket.rev, "by": by,
+                      "comment": comment})
+        ticket = Ticket(self, number)
+        self.label(ticket, self.target(ticket))
+
+    def asked(self, ticket, comment):
+        """The login of the comment's author, who must be allowed to write to the repository. An agent cannot say that
+        a person asked for something: it has to name the comment, and each comment counts once."""
+        if any(record.get("comment") == comment for record in ticket.records):
+            raise Refused(f"Comment {comment} was carried out before.")
+        found = self.gh.call("GET", f"{self.repo}/issues/comments/{comment}")
+        login = found["user"]["login"]
+        if not found["issue_url"].endswith(f"/issues/{ticket.number}"):
+            raise Refused(f"Comment {comment} is not on #{ticket.number}.")
+        if found["user"]["type"] != "User":
+            raise Refused(f"Comment {comment} is not from a person.")
+        if "@" + self.config["mention"] not in found["body"]:
+            raise Refused(f"Comment {comment} does not mention @{self.config['mention']}.")
+        may = self.gh.call("GET", f"{self.repo}/collaborators/{login}/permission")["permission"]
+        if may not in ("admin", "write"):
+            raise Refused(f"@{login} cannot write to the repository.")
+        return login
+
+    def watch(self, now=None):
+        """Settles, restarts once or hands to a person every ticket that stands still."""
+        now = now or datetime.now(timezone.utc)
+        quiet = True
+        for stage in self.config["stages"]:
+            for item in self.gh.pages(f"{self.repo}/issues?state=open&labels={PREFIX}{stage['name']}"):
+                quiet = not self.look(item["number"], stage, now) and quiet
+        if quiet:
+            self.say("Nothing stands still.")
+
+    def look(self, number, stage, now):
+        ticket = Ticket(self, number)
+        name = stage["name"]
+        if ticket.stage != name or ticket.needs_human:
+            return False
+        if not stage["agents"]:
+            if self.target(ticket) == name:
+                return False
+            self.say(f"#{number} got a new commit after its review.")
+            self.label(ticket, self.target(ticket))
+            return True
+        since = [e["created_at"] for e in self.gh.pages(f"{self.repo}/issues/{number}/events")
+                 if e["event"] == "labeled" and e["label"]["name"] == PREFIX + name]
+        minutes = (now - datetime.fromisoformat(max(since).replace("Z", "+00:00"))).total_seconds() / 60 if since else 0
+        if minutes < stage["stuck_minutes"]:
+            return False
+        if name in self.checks(ticket.kind) and self.settle(number, name):
+            return True
+        if ticket.restarts(name) >= self.config["restarts"]:
+            self.ask_person(ticket, f"It stood still at {name} again after a restart.")
+            return True
+        self.comment(ticket, f"No result at {name} for {int(minutes)} minutes. Started again.",
+                     {"t": "restart", "stage": name, "rev": ticket.rev})
+        self.label(ticket, name, again=True)
+        return True
+
+    def labels(self):
+        wanted = [(PREFIX + s["name"], "1D76DB" if s["agents"] else "0E8A16", f"Factory: {s['status']}")
+                  for s in self.config["stages"]]
+        for name, color, description in [*wanted, (HUMAN, "D93F0B", "Factory: a person must answer")]:
+            try:
+                self.gh.call("POST", f"{self.repo}/labels", {"name": name, "color": color, "description": description})
+                self.say(f"made {name}")
+            except ApiError as err:
+                if err.status != 422:
+                    raise
+                self.say(f"kept {name}")
+
+    def at(self, number, stage):
+        ticket = Ticket(self, number)
+        if ticket.stage != stage:
+            raise Refused(f"#{number} is at {ticket.stage}, not at {stage}.")
+        if ticket.needs_human:
+            raise Refused(f"#{number} waits for a person.")
+        return ticket
+
+
+def parser():
+    top = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = top.add_subparsers(dest="command", required=True)
+
+    def add(name, about, *, number=True, text=True):
+        cmd = sub.add_parser(name, help=about)
+        if number:
+            cmd.add_argument("number", type=int, help="the issue or the pull request")
+        if text:
+            cmd.add_argument("--file", required=True, help="a Markdown file with the text of the comment")
+        return cmd
+
+    add("status", "print the ticket, its spec and its verdicts as JSON", text=False)
+    add("spec", "scoper: post the spec and send it to its check")
+    add("built", "builder: hand over the pull request")
+    cmd = add("verdict", "a checking agent: post a verdict")
+    cmd.add_argument("--agent", required=True)
+    cmd.add_argument("--result", required=True, choices=("pass", "fail"))
+    cmd.add_argument("--rev", required=True, help="the rev that status printed when you began")
+    add("human", "any agent: stop and ask a person")
+    cmd = add("send", "coordinator: send the ticket to a stage for a person")
+    cmd.add_argument("--stage", required=True)
+    cmd.add_argument("--comment", required=True, type=int, help="the id of the person's comment")
+    cmd = add("approve", "coordinator: record a person's yes for the present check")
+    cmd.add_argument("--comment", required=True, type=int, help="the id of the person's comment")
+    add("watch", "watcher: move, restart or hand over what stands still", number=False, text=False)
+    add("labels", "make the labels in the repository", number=False, text=False)
+    return top
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    config = json.loads(Path(os.environ.get("FLOW_CONFIG", Path(__file__).with_name("flow.json"))).read_text("utf-8"))
+    flow = Flow(config, GitHub())
+    try:
+        text = Path(args.file).read_text("utf-8").strip() if getattr(args, "file", None) else ""
+        if getattr(args, "file", None) and not text:
+            raise Refused(f"{args.file} is empty.")
+        match args.command:
+            case "status": flow.status(args.number)
+            case "spec": flow.give_spec(args.number, text)
+            case "built": flow.built(args.number, text)
+            case "verdict": flow.verdict(args.number, args.agent, args.result, args.rev, text)
+            case "human": flow.human(args.number, text)
+            case "send": flow.send(args.number, args.stage, args.comment, text)
+            case "approve": flow.approve(args.number, args.comment, text)
+            case "watch": flow.watch()
+            case "labels": flow.labels()
+    except Refused as err:
+        print(f"refused: {err}", file=sys.stderr)
+        return 3
+    except (ApiError, OSError) as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

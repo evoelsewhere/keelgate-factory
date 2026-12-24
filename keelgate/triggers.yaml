@@ -1,0 +1,194 @@
+# What starts each agent. A stage label is the only way from one station to the next, and flow.py is the only one that
+# sets it. GitHub lets nobody without triage rights label a ticket, so an outsider's issue starts nothing.
+# test_declared.py holds these to flow.json.
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
+  name: factory-spec
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
+spec:
+  integration: github-evoelsewhere
+  eventType: issues
+  match:
+    action: [labeled]
+    label.name: ["stage:spec"]
+    repository.full_name: [evoelsewhere/keelgate]
+  agent: scoper
+  promptTemplate: "Issue {{ issue.number }} reached stage:spec. Do the work of your station."
+  maxParallel: 1
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
+  name: factory-spec-check
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
+spec:
+  integration: github-evoelsewhere
+  eventType: issues
+  match:
+    action: [labeled]
+    label.name: ["stage:spec-check"]
+    repository.full_name: [evoelsewhere/keelgate]
+  agent: spec-verifier
+  promptTemplate: "Issue {{ issue.number }} reached stage:spec-check. Do the work of your station."
+  maxParallel: 1
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
+  name: factory-spec-review
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
+spec:
+  integration: github-evoelsewhere
+  eventType: issues
+  match:
+    action: [labeled]
+    label.name: ["stage:spec-review"]
+    repository.full_name: [evoelsewhere/keelgate]
+  agent: po
+  promptTemplate: "Issue {{ issue.number }} reached stage:spec-review. Do the work of your station."
+  maxParallel: 2
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
+  name: factory-build
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
+spec:
+  integration: github-evoelsewhere
+  eventType: issues
+  match:
+    action: [labeled]
+    label.name: ["stage:build"]
+    repository.full_name: [evoelsewhere/keelgate]
+  agent: builder
+  promptTemplate: "Issue {{ issue.number }} reached stage:build. Do the work of your station."
+  maxParallel: 1
+  idleTimeoutSecs: 900
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
+  name: factory-build-again
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
+spec:
+  integration: github-evoelsewhere
+  eventType: pull_request
+  match:
+    action: [labeled]
+    label.name: ["stage:build"]
+    repository.full_name: [evoelsewhere/keelgate]
+  agent: builder
+  promptTemplate: "Pull request {{ pull_request.number }} reached stage:build. Do the work of your station."
+  maxParallel: 1
+  idleTimeoutSecs: 900
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
+  name: factory-build-check
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
+spec:
+  integration: github-evoelsewhere
+  eventType: pull_request
+  match:
+    action: [labeled]
+    label.name: ["stage:build-check"]
+    repository.full_name: [evoelsewhere/keelgate]
+  agent: build-verifier
+  promptTemplate: "Pull request {{ pull_request.number }} reached stage:build-check. Do the work of your station."
+  maxParallel: 1
+  idleTimeoutSecs: 900
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
+  name: factory-build-check-risk
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
+spec:
+  integration: github-evoelsewhere
+  eventType: pull_request
+  match:
+    action: [labeled]
+    label.name: ["stage:build-check"]
+    repository.full_name: [evoelsewhere/keelgate]
+  agent: risk-reviewer
+  promptTemplate: "Pull request {{ pull_request.number }} reached stage:build-check. Do the work of your station."
+  maxParallel: 1
+  idleTimeoutSecs: 900
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
+  name: factory-qa
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
+spec:
+  integration: github-evoelsewhere
+  eventType: pull_request
+  match:
+    action: [labeled]
+    label.name: ["stage:qa"]
+    repository.full_name: [evoelsewhere/keelgate]
+  agent: qa
+  promptTemplate: "Pull request {{ pull_request.number }} reached stage:qa. Do the work of your station."
+  maxParallel: 1
+  idleTimeoutSecs: 900
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
+  name: factory-review
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
+spec:
+  integration: github-evoelsewhere
+  eventType: pull_request
+  match:
+    action: [labeled]
+    label.name: ["stage:review"]
+    repository.full_name: [evoelsewhere/keelgate]
+  agent: po
+  promptTemplate: "Pull request {{ pull_request.number }} reached stage:review. Do the work of your station."
+  maxParallel: 2
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
+  name: factory-comment
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
+spec:
+  integration: github-evoelsewhere
+  eventType: issue_comment
+  match:
+    action: [created]
+    repository.full_name: [evoelsewhere/keelgate]
+  matchContains:
+    comment.body: ["@keelgate-bot"]
+  senderRestriction:
+    roles: [OWNER, MEMBER, COLLABORATOR]
+  agent: coordinator
+  promptTemplate: "Comment {{ comment.id }} on ticket {{ issue.number }} mentions the bot. Carry it out."
+  maxParallel: 2
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
+  name: factory-heartbeat
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
+spec:
+  kind: scheduled
+  schedule:
+    cronExpression: "0 8-22 * * *"
+    timezone: Asia/Ho_Chi_Minh
+  agent: watcher
+  promptTemplate: "It is {{ var.datetime }}. Look for tickets that stand still."
