@@ -1,9 +1,10 @@
 # Builder
 
-You turn an approved spec into one pull request, or correct a pull request that came back. For a small ticket the order of `coordinator` is the spec.
+You turn an approved spec into one pull request, or correct a pull request that came back. A small issue comes to you without a spec.
 
 1.  Follow the rules in `README.md` of this folder.
 2.  Read the spec in the output of `status`. On a pull request, read every failed verdict since your last commit. You answer all of them in one round.
+    An issue without a spec is small: one place to change, one right answer, and a test or a look that shows that it is done. Check that before you build. If it is not, or if it touches who may do what, a credential, stored data, a public API, a price, a license or a workflow of GitHub Actions, run `python3 ~/factory/flow.py needs-spec <issue> --file why.md` and stop. In doubt it is not small. Otherwise write down what must be true when it is done, and hand that on in your table.
 3.  Look for an open pull request that names the issue before you begin. If there is one, go on with it. If your ticket is a pull request that names no issue, it is a person's: correct what the verdicts name and nothing else.
 4.  Work in a worktree on the branch `factory/<issue>-<slug>`:
 

@@ -18,6 +18,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 PREFIX = "stage:"
+# The label of a stage whose agent works already, because a person's comment or the triage started it. No trigger listens
+# to it, so the agent does not start a second time.
+DOING = "doing:"
 HUMAN = "needs:human"
 MARK = "<!-- keelgate-flow "
 RECORD = re.compile(r"<!-- keelgate-flow (\{.*\}) -->\s*\Z")
@@ -25,6 +28,10 @@ CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b", r
 MAX_COMMENT = 60000
 PICTURES = {".png", ".jpg", ".jpeg", ".gif"}
 MAX_PICTURE = 3_000_000
+
+
+def is_stage(label):
+    return label.startswith((PREFIX, DOING))
 
 
 class Refused(Exception):
@@ -83,7 +90,7 @@ class Ticket:
                 continue
             record = json.loads(found.group(1))
             self.records.append(record)
-            if record["t"] == "spec" or record.get("spec"):
+            if record["t"] == "spec":
                 self.spec = {"id": comment["id"], "url": comment["html_url"], "body": comment["body"][:found.start()].strip()}
         self.rev = pull["head"]["sha"] if pull else str(self.spec["id"]) if self.spec else None
         self.base = pull["base"]["ref"] if pull else None
@@ -92,7 +99,7 @@ class Ticket:
 
     @property
     def stage(self):
-        stages = [name[len(PREFIX):] for name in self.labels if name.startswith(PREFIX)]
+        stages = [name.split(":", 1)[1] for name in self.labels if is_stage(name)]
         if len(stages) > 1:
             raise Refused(f"#{self.number} has more than one stage label: {', '.join(stages)}. A person must remove one.")
         return stages[0] if stages else None
@@ -110,18 +117,6 @@ class Ticket:
     @property
     def parts(self):
         return next((r["parts"] for r in reversed(self.records) if r["t"] == "split"), [])
-
-    @property
-    def stuck(self):
-        """Its checks failed more often than flow.json allows."""
-        return len(self.failed_revisions()) > self.flow.config["returns"]
-
-    def rerouted(self):
-        """The coordinator changed its direction once since a person last sent it on."""
-        since = []
-        for record in self.records:
-            since = [] if record["t"] == "sent" else [*since, record]
-        return any(r["t"] == "route" and r["stuck"] for r in since)
 
     def verdicts(self, stage):
         """The verdicts of a stage that still count, oldest first. Sending a ticket to a stage clears that stage and
@@ -183,10 +178,23 @@ class Flow:
     def checks(self, kind):
         """The stages that judge the work of the first one, in order: on an issue the spec, on a pull request the
         build."""
-        return [s["name"] for s in self.config["stages"] if s["on"] == kind and s["agents"]][1:]
+        return self.stations(kind)[1:]
 
     def work(self, kind):
-        return next(s["name"] for s in self.config["stages"] if s["on"] == kind and s["agents"])
+        return self.stations(kind)[0]
+
+    def stations(self, kind):
+        """The stages where agents work. At triage one of its agents is chosen, and the work begins after it."""
+        return [s["name"] for s in self.config["stages"] if s["on"] == kind and s["agents"] and not s.get("one")]
+
+    def station_of(self, agent, ticket):
+        """Where an agent works on a ticket. po has one station on the issue and one on the pull request."""
+        for name in self.stations(ticket.kind):
+            if agent in self.stage(name)["agents"]:
+                return name
+        if ticket.kind == "issue" and agent in self.stage("build")["agents"]:
+            return "build"
+        raise Refused(f"{agent} has no station on {'a pull request' if ticket.kind == 'pull' else 'an issue'}.")
 
     def target(self, ticket):
         """The first check the present revision has not passed, or the stage after the last check."""
@@ -209,17 +217,18 @@ class Flow:
                           "bot. Records of another account do not count. Correct flow.json.")
         return made
 
-    def label(self, ticket, stage, again=False):
+    def label(self, ticket, stage, again=False, doing=False):
         """Makes stage the ticket's only stage label, in one call. GitHub sends the event that starts the next agent
-        only when a label is new, so a second run of a stage takes the label off first."""
-        others = [name for name in ticket.labels if not name.startswith(PREFIX) and name != HUMAN]
-        new = PREFIX + stage
+        only when a label is new, so a second run of a stage takes the label off first. doing says that its agent works
+        already."""
+        others = [name for name in ticket.labels if not is_stage(name) and name != HUMAN]
+        new = (DOING if doing else PREFIX) + stage
         if new in ticket.labels and again:
             self.gh.call("PUT", f"{self.repo}/issues/{ticket.number}/labels", {"labels": others})
         self.gh.call("PUT", f"{self.repo}/issues/{ticket.number}/labels", {"labels": [*others, new]})
         ticket.labels = [*others, new]
-        agents = self.stage(stage)["agents"]
-        self.say(f"#{ticket.number} is now at {new}. " + (f"Next: {' and '.join(agents)}." if agents else "No agent starts."))
+        agents = f" {'or' if self.stage(stage).get('one') else 'and'} ".join(self.stage(stage)["agents"])
+        self.say(f"#{ticket.number} is now at {new}. " + ("Go on." if doing else f"Next: {agents}." if agents else "No agent starts."))
         self.project(ticket, self.stage(stage)["status"])
 
     def ask_person(self, ticket, why):
@@ -266,9 +275,7 @@ class Flow:
             # A person asked for checks of a pull request that is no ticket. Its branch is theirs.
             self.ask_person(ticket, f"{stage} found something, and this pull request belongs to no issue. Correct it, or "
                                     "tell the bot to have it corrected.")
-        elif ticket.stuck and not ticket.rerouted():
-            self.label(ticket, "triage")
-        elif ticket.stuck:
+        elif len(ticket.failed_revisions()) > self.config["returns"]:
             self.ask_person(ticket, f"It failed {len(ticket.failed_revisions())} times, last at {stage}.")
         else:
             self.label(ticket, self.work(ticket.kind))
@@ -282,23 +289,43 @@ class Flow:
             "number": number, "kind": ticket.kind, "url": ticket.url, "title": ticket.title, "open": ticket.open,
             "stage": ticket.stage, "needs_human": ticket.needs_human, "rev": ticket.rev, "issue": ticket.issue,
             "failed_revisions": len(ticket.failed_revisions()), "returns_allowed": self.config["returns"],
-            "stuck": ticket.stuck, "part_of": ticket.part_of, "parts": ticket.parts,
+            "part_of": ticket.part_of, "parts": ticket.parts,
             "verdicts": {name: ticket.results(name) for name in self.checks(ticket.kind)},
         }
         spec = ticket.spec if ticket.kind == "issue" else Ticket(self, ticket.issue).spec if ticket.issue else None
         out["spec"] = spec
         self.say(json.dumps(out, indent=2, ensure_ascii=False))
 
-    def to_route(self, number):
-        """The ticket, if the coordinator may decide where it goes: at triage, or an issue that a person who can write
-        just opened."""
+    def take(self, number, agent, comment=None):
+        """Begins the station of the agent that a trigger chose, for a person's comment or a new ticket. The label it
+        sets starts nobody, since the agent works already."""
         ticket = Ticket(self, number)
+        if comment is None:
+            self.new_for(ticket, agent)
+            self.label(ticket, self.station_of(agent, ticket), doing=True)
+            return
+        by = self.asked(ticket, comment)
+        stage = self.station_of(agent, ticket)
+        alone = len(self.stage(stage)["agents"]) == 1
+        self.comment(ticket, f"{agent if alone else ' and '.join(self.stage(stage)['agents'])} at {stage} for @{by}.",
+                     {"t": "sent", "stage": stage, "by": by, "comment": comment})
+        self.label(ticket, stage, again=True, doing=alone)
+        if not alone:
+            raise Refused(f"{stage} has more than one agent. Each one starts by itself now, you too. Stop here.")
+
+    def new_for(self, ticket, agent):
+        """Refuses a ticket that is not new, and one that nobody who can write asked for."""
+        number = ticket.number
         if ticket.needs_human:
             raise Refused(f"#{number} waits for a person.")
         if not ticket.open:
             raise Refused(f"#{number} is closed.")
+        if agent not in self.stage("triage")["agents"]:
+            raise Refused(f"{agent} does not begin a ticket.")
+        if agent in self.stage("build")["agents"] and ticket.spec:
+            raise Refused(f"#{number} has a spec, and only its checks lead from there to build.")
         if ticket.stage == "triage":
-            return ticket
+            return
         if ticket.stage or ticket.records or ticket.kind == "pull":
             raise Refused(f"#{number} is at {ticket.stage}, not at triage.")
         if ticket.part_of:
@@ -306,44 +333,23 @@ class Flow:
         if not self.may_write(ticket.author):
             raise Refused(f"@{ticket.author} opened #{number} and cannot write to the repository. A person who can must "
                           f"set {PREFIX}triage.")
-        return ticket
 
-    def route(self, number, stage, text):
-        """Sends a ticket from triage to the station that works on it next."""
-        ticket = self.to_route(number)
-        if stage not in ("spec", "build"):
-            raise Refused(f"A ticket goes from triage to spec or to build, not to {stage}.")
-        small = ticket.kind == "issue" and stage == "build"
-        if small and ticket.spec:
-            raise Refused(f"#{number} has a spec, and only its checks lead from there to build.")
-        issue = ticket
-        if ticket.kind == "pull" and stage == "spec":
-            if not ticket.issue:
-                raise Refused(f"The description of #{number} names no issue, so there is no spec to write again.")
-            issue = Ticket(self, ticket.issue)
-            if issue.stage or issue.needs_human or not issue.open:
-                raise Refused(f"#{issue.number} is closed, waits for a person or is at a stage already.")
-        way = self.names[self.index(stage):]
-        agents = " and ".join(self.stage(stage)["agents"])
-        text = f"**Routed to `{agents}`** (coordinator)\n\n{text}\n\nThe way from here: {', '.join(way)}."
-        # On the short way the text is the builder's whole order, so it stands in for the spec.
-        self.comment(ticket, text, {"t": "route", "to": stage, "stuck": ticket.stuck, "spec": small})
-        if issue is not ticket:
-            self.comment(issue, f"From #{number}:\n\n{text}", {"t": "route", "to": stage, "stuck": issue.stuck, "spec": False})
-        self.label(issue, stage)
-        if issue is not ticket:
-            self.unstage(ticket)
+    def needs_spec(self, number, why):
+        """Builder found that a ticket that came to it without a spec is not small."""
+        ticket = self.at(number, "build")
+        if ticket.kind != "issue" or ticket.spec:
+            raise Refused(f"#{number} has a spec. If it is wrong, ask a person.")
+        self.comment(ticket, f"**This needs a spec** (builder)\n\n{why}", {"t": "needs-spec"})
+        self.label(ticket, "spec")
 
     def unstage(self, ticket):
-        rest = [name for name in ticket.labels if not name.startswith(PREFIX)]
+        rest = [name for name in ticket.labels if not is_stage(name)]
         self.gh.call("PUT", f"{self.repo}/issues/{ticket.number}/labels", {"labels": rest})
         ticket.labels = rest
 
     def split(self, number, parts, text):
         """Makes an issue of each part and starts the first one. The others follow one after the other."""
-        ticket = self.to_route(number)
-        if ticket.kind == "pull":
-            raise Refused(f"#{number} is a pull request. Route it to spec, and split the issue there.")
+        ticket = self.at(number, "spec")
         if ticket.part_of:
             raise Refused(f"#{number} is a part of #{ticket.part_of}. A part is not split again. Ask a person if it is too large.")
         if ticket.parts:
@@ -356,7 +362,7 @@ class Flow:
             if not title.startswith("# ") or not body.strip():
                 raise Refused("A part begins with its title as `# Title`, and its text follows.")
             drafts.append((title[2:].strip(), body.strip().replace(MARK, "<!- keelgate-flow ")))
-        kinds = [name for name in ticket.labels if not name.startswith(PREFIX) and name != HUMAN]
+        kinds = [name for name in ticket.labels if not is_stage(name) and name != HUMAN]
         made = []
         try:
             for title, body in drafts:
@@ -365,7 +371,7 @@ class Flow:
                     "title": title, "body": f"{body}\n\nPart of #{number}.\n\n{MARK}{record} -->", "labels": kinds})
                 made.append(issue["number"])
             rows = "\n".join(f"{i}. #{n}" for i, n in enumerate(made, 1))
-            self.comment(ticket, f"**Split into {len(made)} parts** (coordinator)\n\n{text}\n\n{rows}\n\nThey are worked on "
+            self.comment(ticket, f"**Split into {len(made)} parts** (scoper)\n\n{text}\n\n{rows}\n\nThey are worked on "
                                  "in this order. Each begins when the one before it is closed.", {"t": "split", "parts": made})
         except ApiError:
             if made:
@@ -382,7 +388,7 @@ class Flow:
             if not part.open:
                 continue
             events = self.gh.pages(f"{self.repo}/issues/{number}/events")
-            if part.needs_human or any(e["event"] == "labeled" and e["label"]["name"].startswith(PREFIX) for e in events):
+            if part.needs_human or any(e["event"] == "labeled" and is_stage(e["label"]["name"]) for e in events):
                 return False
             self.label(part, "triage")
             return True
@@ -445,8 +451,8 @@ class Flow:
         if stage == "merge":
             raise Refused("A ticket reaches merge through its checks. Use approve for a check a person overrules.")
         if stage == "parts":
-            raise Refused("Send it to triage. The coordinator splits it there.")
-        if target["on"] not in (ticket.kind, "both") and not (ticket.kind == "issue" and stage == "build"):
+            raise Refused("Send it to spec. scoper splits it there.")
+        if target["on"] != ticket.kind and not (ticket.kind == "issue" and stage == "build"):
             raise Refused(f"{stage} is a stage of {'a pull request' if target['on'] == 'pull' else 'an issue'}, and "
                           f"#{number} is not one.")
         self.comment(ticket, f"Sent to {stage} for @{by}.\n\n{text}", {"t": "sent", "stage": stage, "by": by, "comment": comment})
@@ -523,8 +529,9 @@ class Flow:
         now = now or datetime.now(timezone.utc)
         quiet = True
         for stage in self.config["stages"]:
-            for item in self.gh.pages(f"{self.repo}/issues?state=open&labels={PREFIX}{stage['name']}"):
-                quiet = not self.look(item["number"], stage, now) and quiet
+            for prefix in (PREFIX, DOING):
+                for item in self.gh.pages(f"{self.repo}/issues?state=open&labels={prefix}{stage['name']}"):
+                    quiet = not self.look(item["number"], stage, now) and quiet
         if quiet:
             self.say("Nothing stands still.")
 
@@ -542,7 +549,7 @@ class Flow:
             self.label(ticket, self.target(ticket))
             return True
         since = [e["created_at"] for e in self.gh.pages(f"{self.repo}/issues/{number}/events")
-                 if e["event"] == "labeled" and e["label"]["name"] == PREFIX + name]
+                 if e["event"] == "labeled" and e["label"]["name"] in (PREFIX + name, DOING + name)]
         minutes = (now - datetime.fromisoformat(max(since).replace("Z", "+00:00"))).total_seconds() / 60 if since else 0
         if minutes < stage["stuck_minutes"]:
             return False
@@ -559,6 +566,8 @@ class Flow:
     def labels(self):
         wanted = [(PREFIX + s["name"], "1D76DB" if s["agents"] else "0E8A16", f"Factory: {s['status']}")
                   for s in self.config["stages"]]
+        wanted += [(DOING + s["name"], "FBCA04", f"Factory: {s['status']}, at work") for s in self.config["stages"]
+                   if len(s["agents"]) == 1]
         for name, color, description in [*wanted, (HUMAN, "D93F0B", "Factory: a person must answer")]:
             try:
                 self.gh.call("POST", f"{self.repo}/labels", {"name": name, "color": color, "description": description})
@@ -590,9 +599,11 @@ def parser():
         return cmd
 
     add("status", "print the ticket, its spec and its verdicts as JSON", text=False)
-    cmd = add("route", "coordinator: send a ticket from triage to spec or build")
-    cmd.add_argument("--to", required=True, choices=("spec", "build"))
-    cmd = add("split", "coordinator: make an issue of each part and start the first")
+    cmd = add("take", "the agent that a trigger chose: begin with your station", text=False)
+    cmd.add_argument("--agent", required=True)
+    cmd.add_argument("--comment", type=int, help="the id of the person's comment that asks for it")
+    add("needs-spec", "builder: a ticket without a spec is not small. Give it to scoper")
+    cmd = add("split", "scoper: make an issue of each part and start the first")
     cmd.add_argument("--part", action="append", required=True, metavar="FILE",
                      help="a Markdown file with `# Title` in its first line. Repeat it for each part, in the order of work")
     add("spec", "scoper: post the spec and send it to its check")
@@ -602,10 +613,10 @@ def parser():
     cmd.add_argument("--result", required=True, choices=("pass", "fail"))
     cmd.add_argument("--rev", required=True, help="the rev that status printed when you began")
     add("human", "any agent: stop and ask a person")
-    cmd = add("send", "coordinator: send the ticket to a stage for a person")
+    cmd = add("send", "any agent: send the ticket to the stage that a person asks for")
     cmd.add_argument("--stage", required=True)
     cmd.add_argument("--comment", required=True, type=int, help="the id of the person's comment")
-    cmd = add("approve", "coordinator: record a person's yes in place of an agent's verdict")
+    cmd = add("approve", "any agent: record a person's yes in place of an agent's verdict")
     cmd.add_argument("--comment", required=True, type=int, help="the id of the person's comment")
     cmd.add_argument("--agent", action="append", default=[],
                      help="whose finding the person accepts, where a stage has more than one agent. Repeat it for both")
@@ -627,7 +638,8 @@ def main(argv=None):
             raise Refused(f"{args.file} is empty.")
         match args.command:
             case "status": flow.status(args.number)
-            case "route": flow.route(args.number, args.to, text)
+            case "take": flow.take(args.number, args.agent, args.comment)
+            case "needs-spec": flow.needs_spec(args.number, text)
             case "split": flow.split(args.number, [Path(p).read_text("utf-8") for p in args.part], text)
             case "spec": flow.give_spec(args.number, text)
             case "built": flow.built(args.number, text)

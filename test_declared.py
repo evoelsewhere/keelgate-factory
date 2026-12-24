@@ -18,13 +18,16 @@ AGENTS = {a["metadata"]["name"]: a["spec"] for a in load("agents.yaml")}
 TRIGGERS = {t["metadata"]["name"]: t["spec"] for t in load("triggers.yaml")}
 
 
+def agents_of(trigger):
+    return trigger["routing"]["candidates"] if "routing" in trigger else [trigger["agent"]]
+
+
 class DeclaredTest(unittest.TestCase):
     def test_each_stage_starts_its_agents(self):
-        started = {(t["match"]["label.name"][0], t["eventType"], t["agent"])
-                   for t in TRIGGERS.values() if "label.name" in t.get("match", {})}
-        events = {"issue": ["issues"], "pull": ["pull_request"], "both": ["issues", "pull_request"]}
-        wanted = {("stage:" + s["name"], event, agent)
-                  for s in FLOW["stages"] for agent in s["agents"] for event in events[s["on"]]}
+        started = {(t["match"]["label.name"][0], t["eventType"], agent)
+                   for t in TRIGGERS.values() if "label.name" in t.get("match", {}) for agent in agents_of(t)}
+        wanted = {("stage:" + s["name"], {"issue": "issues", "pull": "pull_request"}[s["on"]], agent)
+                  for s in FLOW["stages"] for agent in s["agents"]}
         # The first build starts on the issue, where there is no pull request yet.
         wanted.add(("stage:build", "issues", "builder"))
         self.assertEqual(started, wanted)
@@ -39,13 +42,29 @@ class DeclaredTest(unittest.TestCase):
         self.assertEqual(spec["matchContains"]["comment.body"], ["@" + FLOW["mention"]])
         self.assertEqual(spec["senderRestriction"]["roles"], ["OWNER", "MEMBER", "COLLABORATOR"])
 
-    def test_new_issue_of_a_member_goes_to_the_coordinator(self):
+    def test_new_issue_of_a_member_is_routed_as_one_at_triage(self):
         spec = TRIGGERS["factory-new"]
-        self.assertEqual((spec["eventType"], spec["match"]["action"], spec["agent"]), ("issues", ["opened"], "coordinator"))
+        self.assertEqual((spec["eventType"], spec["match"]["action"]), ("issues", ["opened"]))
         self.assertEqual(spec["senderRestriction"]["roles"], ["OWNER", "MEMBER", "COLLABORATOR"])
+        self.assertEqual(spec["routing"], TRIGGERS["factory-triage"]["routing"])
+        self.assertTrue([s for s in FLOW["stages"] if s["name"] == "triage"][0]["one"])
+
+    def test_only_a_choice_of_one_is_routed(self):
+        """A stage of two agents needs both, and a model must not leave one out."""
+        self.assertEqual({n for n, t in TRIGGERS.items() if "routing" in t}, {"factory-new", "factory-triage", "factory-comment"})
+        for name, spec in TRIGGERS.items():
+            if "routing" in spec:
+                self.assertIn(spec["routing"]["fallback"], spec["routing"]["candidates"], name)
+                self.assertNotIn("multiple", spec["routing"], name)
+
+    def test_comment_can_reach_every_agent_with_a_station(self):
+        spec = TRIGGERS["factory-comment"]
+        self.assertEqual(set(spec["routing"]["candidates"]), set(AGENTS) - {"watcher"})
+        self.assertIn("comments.md", spec["promptTemplate"])
+        self.assertIn("{{ comment.body }}", spec["promptTemplate"], "the model sees nothing else")
 
     def test_every_agent_has_a_station_and_a_trigger(self):
-        self.assertEqual({t["agent"] for t in TRIGGERS.values()}, set(AGENTS))
+        self.assertEqual({agent for t in TRIGGERS.values() for agent in agents_of(t)}, set(AGENTS))
         for name, spec in AGENTS.items():
             self.assertTrue((HERE / "stations" / f"{name}.md").is_file(), name)
             self.assertIn(f"~/factory/stations/{name}.md", spec["systemPrompt"])
@@ -70,7 +89,7 @@ class DeclaredTest(unittest.TestCase):
 
     def test_who_acts_on_a_pull_request_may_write_on_it(self):
         """GitHub refuses a comment and a label there with issues:write alone."""
-        on_pull = {agent for s in FLOW["stages"] if s["on"] != "issue" for agent in s["agents"]} | {"watcher", "coordinator"}
+        on_pull = {agent for s in FLOW["stages"] if s["on"] == "pull" for agent in s["agents"]} | {"watcher"}
         for name, spec in AGENTS.items():
             self.assertEqual("pulls:write" in spec["connectors"][0]["actions"], name in on_pull, name)
 
