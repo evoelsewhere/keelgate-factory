@@ -4,11 +4,13 @@ The agents that develop [keelgate](https://github.com/evoelsewhere/keelgate), an
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/factory-dark.svg">
-  <img src="assets/factory-light.svg" alt="The factory. On the issue: spec, spec check and spec review. On the pull request: build, build check, QA and review. A failed check returns the ticket, twice at most. A person merges, and answers when an agent asks. A watcher restarts stuck tickets, a coordinator carries out comments, and a project board shows the stage." width="100%">
+  <img src="assets/factory-light.svg" alt="The factory. A new issue goes to the coordinator, who sends it to spec, sends a small one to build, splits a large one or asks a person. On the issue: spec, spec check and spec review. On the pull request: build, build check, QA and review. A failed check returns the ticket. A person merges, and answers when an agent asks. A watcher restarts tickets that stand still, and a project board shows the stage." width="100%">
 </picture>
 
 | Stage | Where | Who | What happens |
 | --- | --- | --- | --- |
+| `stage:triage` | issue or pull request | `coordinator` | decides where it goes |
+| `stage:parts` | issue | nobody | waits for the issues it was split into |
 | `stage:spec` | issue | `scoper` | writes the spec as a comment |
 | `stage:spec-check` | issue | `spec-verifier` | tests its claims |
 | `stage:spec-review` | issue | `po`, or a person | approves it |
@@ -18,12 +20,20 @@ The agents that develop [keelgate](https://github.com/evoelsewhere/keelgate), an
 | `stage:review` | pull request | `po`, or a person | accepts it |
 | `stage:merge` | pull request | a person | merges on GitHub |
 
-A fail returns the ticket to `spec` or `build`, twice at most. The third fail, or a call that is not an agent's to make, sets `needs:human` and names a person. `watcher` looks for tickets that stand still, every hour from 8 to 22, starts them again once and then asks a person.
+`coordinator` chooses the way of each ticket and says why in a comment:
+
+*   **Most go to `spec`.**
+*   **A small one goes to `build`,** with a short order in place of the spec. It skips no check of the pull request. What touches rights, credentials, stored data, a public API, a price or a workflow is never small.
+*   **A large one is split** into 2 to 5 issues. They are worked on one after the other, and the first ticket waits at `stage:parts`.
+*   **An unclear one goes to a person,** with one question.
+
+A fail returns the ticket to `spec` or `build`, twice at most. The third fail brings it back to `coordinator`, who looks for the reason and changes the direction once. The next fail, or a call that is not an agent's to make, sets `needs:human` and names a person. `watcher` looks for tickets that stand still, every hour from 8 to 22, starts them again once and then asks a person. It also starts the next part when the one before it is closed.
 
 ## Use it
 
-*   **Begin:** put the label `stage:spec` on an issue of keelgate. It takes triage rights there, so an issue of an outsider starts nothing.
-*   **Answer or decide:** write a comment that mentions `@keelgate-bot`, such as "@keelgate-bot yes, go on" or "@keelgate-bot send it back, the list needs a search". `coordinator` carries it out. It takes requests from people who can write to the repository.
+*   **Begin:** put the label `stage:triage` on an issue of keelgate, or `stage:spec` to choose the way yourself. It takes triage rights there, so an issue of an outsider starts nothing.
+*   **Begin by itself:** turn on the trigger `factory-new`. Then each new issue of a member goes to `coordinator` at once. Leave it off if you also file issues that nobody should work on yet.
+*   **Answer or decide:** write a comment that mentions `@keelgate-bot`, such as "@keelgate-bot yes, go on" or "@keelgate-bot send it back, the list needs a search". "@keelgate-bot review this" on any pull request has it checked, also on one of your own. `coordinator` carries it out. It takes requests from people who can write to the repository.
 *   **Stop:** remove the stage label, and stop the run in keelgate.
 
 ## How it works
