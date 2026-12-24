@@ -166,7 +166,7 @@ class FlowTest(unittest.TestCase):
 
     # ── fails ───────────────────────────────────────────────────────────────
 
-    def test_spec_returns_twice_then_changes_direction_once_then_needs_a_person(self):
+    def test_spec_returns_twice_and_then_needs_a_person(self):
         self.gh.issue(1, "stage:spec")
         for agent, turn in (("spec-verifier", 1), ("po", 2)):
             self.flow.give_spec(1, f"Spec {turn}")
@@ -175,11 +175,6 @@ class FlowTest(unittest.TestCase):
             self.judge(1, agent, "fail")
             self.assertEqual(self.labels(1), ["stage:spec"])
         self.flow.give_spec(1, "Spec 3")
-        self.judge(1, "spec-verifier", "fail")
-        self.assertEqual(self.labels(1), ["stage:triage"], "the coordinator looks why it goes in circles")
-        self.flow.route(1, "spec", "Leave the cache out.")
-        self.assertEqual(self.labels(1), ["stage:spec"])
-        self.flow.give_spec(1, "Spec 4")
         self.judge(1, "spec-verifier", "fail")
         self.assertEqual(self.labels(1), ["stage:spec-check", "needs:human"])
         self.assertIn("@khuonghung", self.gh.comments[1][-1]["body"])
@@ -197,7 +192,7 @@ class FlowTest(unittest.TestCase):
         self.flow.built(2, "Built.")
         self.judge(2, "build-verifier")
         self.judge(2, "risk-reviewer", "fail")
-        self.assertEqual(self.labels(2), ["stage:triage"])
+        self.assertIn("needs:human", self.labels(2))
 
     def test_builder_cannot_hand_over_a_failed_commit(self):
         self.at_build()
@@ -398,74 +393,101 @@ class FlowTest(unittest.TestCase):
         self.flow.watch(START)
         self.assertEqual(self.labels(2), ["stage:build-check"])
 
-    # ── triage ──────────────────────────────────────────────────────────────
+    # ── an agent that a trigger chose ───────────────────────────────────────
 
-    def test_triage_sends_a_ticket_to_its_spec(self):
+    def test_new_ticket_is_taken_without_starting_the_agent_twice(self):
         self.gh.issue(1, "bug", "stage:triage")
-        self.flow.route(1, "spec", "Two readers want different things.")
-        self.assertEqual(self.labels(1), ["bug", "stage:spec"])
-        body = self.gh.comments[1][-1]["body"]
-        self.assertIn("Routed to `scoper`", body)
-        self.assertIn("spec, spec-check, spec-review, build,", body)
-        self.assertIsNone(module.Ticket(self.flow, 1).spec)
+        self.flow.take(1, "scoper")
+        self.assertEqual(self.labels(1), ["bug", "doing:spec"])
+        self.assertEqual(self.gh.comments, {}, "a label says it")
+        self.flow.give_spec(1, "The spec.")
+        self.assertEqual(self.labels(1), ["bug", "stage:spec-check"])
 
-    def test_small_ticket_goes_to_build_and_the_text_is_its_spec(self):
+    def test_small_ticket_goes_to_build_without_a_spec(self):
         self.gh.issue(1, "stage:triage")
-        self.flow.route(1, "build", "**Done when** 1. The label says Save.")
-        self.assertEqual(self.labels(1), ["stage:build"])
-        self.assertIn("The label says Save.", module.Ticket(self.flow, 1).spec["body"])
+        self.flow.take(1, "builder")
+        self.assertEqual(self.labels(1), ["doing:build"])
         self.gh.issue(2, body="Closes #1", pull={"head": {"sha": "a" * 40}, "base": {"ref": "main"}})
         self.flow.built(2, "Built.")
-        self.assertEqual(self.labels(2), ["stage:build-check"], "the short way skips no check of the build")
+        self.assertEqual((self.labels(1), self.labels(2)), ([], ["stage:build-check"]), "it skips no check of the build")
 
-    def test_ticket_with_a_spec_cannot_go_around_its_checks(self):
-        self.gh.issue(1, "stage:spec")
+    def test_builder_gives_back_what_is_not_small(self):
+        self.gh.issue(1, "stage:triage")
+        self.flow.take(1, "builder")
+        self.flow.needs_spec(1, "It changes who may read a run.")
+        self.assertEqual(self.labels(1), ["stage:spec"])
         self.flow.give_spec(1, "The spec.")
+        self.gh.items[1]["labels"] = ["stage:build"]
+        with self.assertRaisesRegex(Refused, "has a spec"):
+            self.flow.needs_spec(1, "No.")
         self.gh.items[1]["labels"] = ["stage:triage"]
         with self.assertRaisesRegex(Refused, "only its checks"):
-            self.flow.route(1, "build", "Go.")
+            self.flow.take(1, "builder")
 
     def test_who_may_open_a_ticket_that_starts_by_itself(self):
         self.gh.issue(1)
-        self.flow.route(1, "spec", "Go.")
-        self.assertEqual(self.labels(1), ["stage:spec"])
+        self.flow.take(1, "scoper")
+        self.assertEqual(self.labels(1), ["doing:spec"])
         self.gh.issue(3)
         self.gh.items[3]["user"]["login"] = "stranger"
         with self.assertRaisesRegex(Refused, "cannot write"):
-            self.flow.route(3, "spec", "Go.")
+            self.flow.take(3, "scoper")
 
-    def test_only_triage_is_routed(self):
+    def test_only_a_new_ticket_is_taken_without_a_comment(self):
         self.gh.issue(1, "stage:spec-check")
         with self.assertRaisesRegex(Refused, "not at triage"):
-            self.flow.route(1, "spec", "Go.")
-        self.gh.issue(3, "stage:triage")
-        self.flow.route(3, "spec", "Go.")
-        self.gh.items[3]["labels"] = []
-        with self.assertRaisesRegex(Refused, "not at triage"):
-            self.flow.route(3, "spec", "A person took the label off to stop it.")
+            self.flow.take(1, "scoper")
         self.gh.issue(4, "stage:triage", "needs:human")
         with self.assertRaisesRegex(Refused, "waits for a person"):
-            self.flow.route(4, "spec", "Go.")
+            self.flow.take(4, "scoper")
+        self.gh.issue(5, "stage:triage")
+        with self.assertRaisesRegex(Refused, "does not begin"):
+            self.flow.take(5, "qa")
 
-    def test_stuck_pull_request_goes_back_to_the_spec_of_its_issue(self):
+    def test_comment_is_taken_by_the_agent_it_was_given_to(self):
+        self.gh.issue(1, "stage:spec", "needs:human")
+        self.flow.take(1, "scoper", self.gh.say(1, "khuonghung", f"{MENTION} yes, without the cache"))
+        self.assertEqual(self.labels(1), ["doing:spec"])
+        self.assertEqual(self.gh.started, [(1, "doing:spec")], "no label that starts it again")
         self.at_build()
-        self.gh.items[1]["labels"] = ["bug"]
-        self.gh.items[2]["labels"] = ["stage:triage"]
-        self.flow.route(2, "spec", "The spec asks for something that cannot work.")
-        self.assertEqual((self.labels(1), self.labels(2)), (["bug", "stage:spec"], []))
-        self.assertIn("From #2:", self.gh.comments[1][-1]["body"])
-        self.flow.give_spec(1, "A new spec.")
-        self.judge(1, "spec-verifier")
-        self.judge(1, "po")
+        self.flow.built(2, "Built.")
+        self.judge(2, "build-verifier", "fail")
+        self.flow.take(2, "builder", self.gh.say(2, "khuonghung", f"{MENTION} use a map"))
+        self.assertEqual(self.labels(2), ["doing:build"])
         self.push(2, "b")
-        self.flow.built(2, "Built again.")
-        self.assertEqual((self.labels(1), self.labels(2)), (["bug"], ["stage:build-check"]))
+        self.flow.built(2, "Built.")
+        self.assertEqual(self.labels(2), ["stage:build-check"])
+
+    def test_comment_of_a_stranger_is_not_taken(self):
+        self.gh.issue(1, "stage:spec")
+        with self.assertRaisesRegex(Refused, "cannot write"):
+            self.flow.take(1, "scoper", self.gh.say(1, "stranger", f"{MENTION} go"))
+        self.assertEqual(self.labels(1), ["stage:spec"])
+
+    def test_station_of_two_agents_starts_both(self):
+        self.gh.issue(2, body="A small fix", pull={"head": {"sha": "a" * 40}, "base": {"ref": "main"}})
+        with self.assertRaisesRegex(Refused, "Stop here"):
+            self.flow.take(2, "build-verifier", self.gh.say(2, "khuonghung", f"{MENTION} review this"))
+        self.assertEqual(self.labels(2), ["stage:build-check"])
+
+    def test_agent_has_no_station_there(self):
+        self.gh.issue(1)
+        with self.assertRaisesRegex(Refused, "no station on an issue"):
+            self.flow.take(1, "qa", self.gh.say(1, "khuonghung", f"{MENTION} try it"))
+
+    def test_watch_starts_a_ticket_whose_agent_was_lost(self):
+        self.gh.issue(1, "stage:triage")
+        self.flow.take(1, "scoper")
+        self.flow.watch(START + timedelta(minutes=30))
+        self.assertEqual(self.labels(1), ["doing:spec"])
+        self.flow.watch(START + timedelta(minutes=61))
+        self.assertEqual(self.labels(1), ["stage:spec"], "this label starts the agent")
 
     def split(self, number=1, count=3):
         self.flow.split(number, [f"# Part {i}\n\nDo {i}." for i in range(count)], "Three things that stand alone.")
 
     def test_parts_are_worked_on_one_after_the_other(self):
-        self.gh.issue(1, "bug", "stage:triage")
+        self.gh.issue(1, "bug", "doing:spec")
         self.split()
         self.assertEqual([self.labels(n) for n in (1, 2, 3, 4)], [["bug", "stage:parts"], ["bug", "stage:triage"], ["bug"], ["bug"]])
         self.assertEqual(self.gh.items[2]["title"], "Part 0")
@@ -482,24 +504,25 @@ class FlowTest(unittest.TestCase):
         self.assertIn("All its parts are closed", self.gh.comments[1][-1]["body"])
 
     def test_part_that_a_person_stopped_stays_stopped(self):
-        self.gh.issue(1, "stage:triage")
+        self.gh.issue(1, "stage:spec")
         self.split()
         self.gh.items[2]["labels"] = []
         self.flow.watch(START)
         self.assertEqual((self.labels(2), self.labels(3)), ([], []))
 
     def test_what_is_not_split(self):
-        self.gh.issue(1, "stage:triage")
+        self.gh.issue(1, "stage:spec")
         for count in (1, CONFIG["parts"] + 1):
             with self.assertRaisesRegex(Refused, "into 2 to"):
                 self.split(count=count)
         with self.assertRaisesRegex(Refused, "begins with its title"):
             self.flow.split(1, ["No title", "# Title only"], "Why.")
         self.split()
+        self.flow.take(2, "scoper")
         with self.assertRaisesRegex(Refused, "not split again"):
             self.split(2)
         with self.assertRaisesRegex(Refused, "turn has not come"):
-            self.flow.route(3, "spec", "Go.")
+            self.flow.take(3, "scoper")
         self.assertEqual(len(self.gh.items), 4)
 
     def test_person_cannot_be_led_to_believe_in_a_part(self):
@@ -508,11 +531,11 @@ class FlowTest(unittest.TestCase):
         self.assertIsNone(module.Ticket(self.flow, 1).part_of)
 
     def test_split_that_breaks_off_asks_a_person_and_is_not_repeated(self):
-        self.gh.issue(1, "stage:triage")
+        self.gh.issue(1, "stage:spec")
         self.gh.fail_after = 1
         with self.assertRaises(ApiError):
             self.split()
-        self.assertEqual(self.labels(1), ["stage:triage", "needs:human"])
+        self.assertEqual(self.labels(1), ["stage:spec", "needs:human"])
         self.assertIn("#2", self.gh.comments[1][-1]["body"])
         with self.assertRaisesRegex(Refused, "waits for a person"):
             self.split()

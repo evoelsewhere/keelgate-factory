@@ -1,6 +1,8 @@
 # What starts each agent. A stage label is the only way from one station to the next, and flow.py is the only one that
 # sets it. GitHub lets nobody without triage rights label a ticket, and factory-new takes the issues of members only, so an
 # outsider's issue starts nothing. Leave factory-new off if a person should choose the issues.
+# Where the next agent is not certain, for a new issue and for a comment, a model reads the event and the descriptions in
+# agents.yaml and chooses among the candidates. A comment about work in progress goes to the run that does it.
 # test_declared.py holds these to flow.json.
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
 kind: Trigger
@@ -16,8 +18,18 @@ spec:
     repository.full_name: [evoelsewhere/keelgate]
   senderRestriction:
     roles: [OWNER, MEMBER, COLLABORATOR]
-  agent: coordinator
-  promptTemplate: "Issue {{ issue.number }} was opened. Decide where it goes."
+  routing:
+    model: {family: anthropic, name: claude-sonnet-5-6}
+    router: chat
+    candidates: [scoper, builder]
+    fallback: scoper
+    joinRuns: false
+  promptTemplate: |
+    Issue {{ issue.number }} is new. Nobody has worked on it. Take it with your station.
+
+    {{ issue.title }}
+
+    {{ issue.body }}
   maxParallel: 1
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -33,25 +45,18 @@ spec:
     action: [labeled]
     label.name: ["stage:triage"]
     repository.full_name: [evoelsewhere/keelgate]
-  agent: coordinator
-  promptTemplate: "Issue {{ issue.number }} reached stage:triage. Decide where it goes."
-  maxParallel: 1
----
-apiVersion: keelgate.evoelsewhere.asia/v1alpha1
-kind: Trigger
-metadata:
-  name: factory-triage-again
-  annotations:
-    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
-spec:
-  integration: github-evoelsewhere
-  eventType: pull_request
-  match:
-    action: [labeled]
-    label.name: ["stage:triage"]
-    repository.full_name: [evoelsewhere/keelgate]
-  agent: coordinator
-  promptTemplate: "Pull request {{ pull_request.number }} reached stage:triage. Decide where it goes."
+  routing:
+    model: {family: anthropic, name: claude-sonnet-5-6}
+    router: chat
+    candidates: [scoper, builder]
+    fallback: scoper
+    joinRuns: false
+  promptTemplate: |
+    Issue {{ issue.number }} is new. Nobody has worked on it. Take it with your station.
+
+    {{ issue.title }}
+
+    {{ issue.body }}
   maxParallel: 1
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -228,8 +233,21 @@ spec:
     comment.body: ["@keelgate-bot"]
   senderRestriction:
     roles: [OWNER, MEMBER, COLLABORATOR]
-  agent: coordinator
-  promptTemplate: "Comment {{ comment.id }} on ticket {{ issue.number }} mentions the bot. Carry it out."
+  routing:
+    model: {family: anthropic, name: claude-sonnet-5-6}
+    router: chat
+    candidates: [scoper, spec-verifier, po, builder, build-verifier, risk-reviewer, qa]
+    fallback: po
+    joinRuns: true
+  promptTemplate: |
+    Comment {{ comment.id }} of {{ comment.user.login }} on ticket {{ issue.number }} mentions the bot. Read
+    ~/factory/stations/comments.md and do what the person asks.
+
+    {{ comment.body }}
+
+    The ticket: {{ issue.title }}
+    Pull request: {{ issue.pull_request.html_url }}
+    Its labels: {{ issue.labels.0.name }} {{ issue.labels.1.name }} {{ issue.labels.2.name }} {{ issue.labels.3.name }} {{ issue.labels.4.name }}
   maxParallel: 2
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1

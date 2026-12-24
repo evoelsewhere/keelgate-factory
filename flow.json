@@ -9,7 +9,7 @@
   "parts": 5,
   "project": {"org": "evoelsewhere", "number": null, "field": "Status"},
   "stages": [
-    {"name": "triage",      "on": "both",  "agents": ["coordinator"],                     "stuck_minutes": 30,  "status": "Triage"},
+    {"name": "triage",      "on": "issue", "agents": ["scoper", "builder"], "one": true,  "stuck_minutes": 30,  "status": "Triage"},
     {"name": "parts",       "on": "issue", "agents": [],                                  "stuck_minutes": 0,   "status": "In parts"},
     {"name": "spec",        "on": "issue", "agents": ["scoper"],                          "stuck_minutes": 60,  "status": "Spec"},
     {"name": "spec-check",  "on": "issue", "agents": ["spec-verifier"],                   "stuck_minutes": 60,  "status": "Spec"},
