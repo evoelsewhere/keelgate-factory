@@ -69,6 +69,11 @@ class DeclaredTest(unittest.TestCase):
             self.assertTrue((HERE / "stations" / f"{name}.md").is_file(), name)
             self.assertIn(f"~/factory/stations/{name}.md", spec["systemPrompt"])
 
+    def test_finished_runs_give_their_memory_back(self):
+        """A run that is kept open holds its sandbox, and on a small host the next station waits for just that."""
+        for name, spec in TRIGGERS.items():
+            self.assertNotIn("idleTimeoutSecs", spec, name)
+
     def test_environments_exist(self):
         names = {e["metadata"]["name"] for e in load("environments.yaml")}
         for name, spec in AGENTS.items():

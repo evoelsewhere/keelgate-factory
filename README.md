@@ -81,7 +81,7 @@ Do the steps in this order. Until step 5 nothing starts by itself.
     `keelgate apply` works too. The files then need an `Integration` named `github-evoelsewhere` that is declared in a file as well. Copy the three files into the directory that you apply already, beside your tenant: it deletes what its directory no longer declares. It leaves items that came from a repository alone.
 6.  **Try it** with a small issue, and read what each station wrote before you give it a second one.
 
-The sizes in `keelgate/environments.yaml` fit a host with 7.2 GiB for agents. A workshop run takes 5.6 GiB with its agent and its services, a desk run 1.5, so one of each fits. A run that finds no room waits, and a sandbox waits for 10 minutes. Give the factory one ticket at a time on such a host. On a larger one, raise `size`, let `risk-reviewer` use `factory-dev` too, and raise `maxConcurrentRuns`.
+The sizes in `keelgate/environments.yaml` fit a host with 7.2 GiB for agents. A workshop run takes 5.6 GiB with its agent and its services, a desk run 1.5, so one of each fits. A run that finds no room waits in the queue, for a day if it must, and starts when a finished run gave its memory back. So tickets on such a host are worked on one after the other. On a larger one, raise `size`, let `risk-reviewer` use `factory-dev` too, and raise `maxConcurrentRuns`.
 
 ## Show it on a project board
 

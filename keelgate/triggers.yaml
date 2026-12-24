@@ -126,7 +126,6 @@ spec:
   agent: builder
   promptTemplate: "Issue {{ issue.number }} reached stage:build. Do the work of your station."
   maxParallel: 1
-  idleTimeoutSecs: 900
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
 kind: Trigger
@@ -144,7 +143,6 @@ spec:
   agent: builder
   promptTemplate: "Pull request {{ pull_request.number }} reached stage:build. Do the work of your station."
   maxParallel: 1
-  idleTimeoutSecs: 900
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
 kind: Trigger
@@ -162,7 +160,6 @@ spec:
   agent: build-verifier
   promptTemplate: "Pull request {{ pull_request.number }} reached stage:build-check. Do the work of your station."
   maxParallel: 1
-  idleTimeoutSecs: 900
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
 kind: Trigger
@@ -180,7 +177,6 @@ spec:
   agent: risk-reviewer
   promptTemplate: "Pull request {{ pull_request.number }} reached stage:build-check. Do the work of your station."
   maxParallel: 1
-  idleTimeoutSecs: 900
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
 kind: Trigger
@@ -198,7 +194,6 @@ spec:
   agent: qa
   promptTemplate: "Pull request {{ pull_request.number }} reached stage:qa. Do the work of your station."
   maxParallel: 1
-  idleTimeoutSecs: 900
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
 kind: Trigger
