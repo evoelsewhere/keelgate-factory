@@ -62,6 +62,12 @@ class DeclaredTest(unittest.TestCase):
                 for action in connector["actions"]:
                     self.assertIn(action.replace(":write", ":read"), connector["actions"], name)
 
+    def test_who_acts_on_a_pull_request_may_write_on_it(self):
+        """GitHub refuses a comment and a label there with issues:write alone."""
+        on_pull = {agent for s in FLOW["stages"] if s["on"] != "issue" for agent in s["agents"]} | {"watcher", "coordinator"}
+        for name, spec in AGENTS.items():
+            self.assertEqual("pulls:write" in spec["connectors"][0]["actions"], name in on_pull, name)
+
     def test_only_the_builder_writes_code_and_nobody_writes_workflows(self):
         for name, spec in AGENTS.items():
             for connector in spec["connectors"]:
