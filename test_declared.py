@@ -54,9 +54,15 @@ class DeclaredTest(unittest.TestCase):
         self.assertEqual(spec["routing"], TRIGGERS["factory-triage"]["routing"])
         self.assertTrue([s for s in FLOW["stages"] if s["name"] == "triage"][0]["one"])
 
+    def test_issue_assigned_to_the_bot_is_routed_as_one_at_triage(self):
+        spec = TRIGGERS["factory-assigned"]
+        self.assertEqual((spec["eventType"], spec["match"]["action"]), ("issues", ["assigned"]))
+        self.assertEqual(spec["match"]["assignee.login"], [FLOW["mention"]])
+        self.assertEqual(spec["routing"], TRIGGERS["factory-triage"]["routing"])
+
     def test_only_a_choice_of_one_is_routed(self):
         """A stage of two agents needs both, and a model must not leave one out."""
-        self.assertEqual({n for n, t in TRIGGERS.items() if "routing" in t}, {"factory-new", "factory-triage", "factory-comment"})
+        self.assertEqual({n for n, t in TRIGGERS.items() if "routing" in t}, {"factory-assigned", "factory-new", "factory-triage", "factory-comment"})
         for name, spec in TRIGGERS.items():
             if "routing" in spec:
                 self.assertIn(spec["routing"]["fallback"], spec["routing"]["candidates"], name)

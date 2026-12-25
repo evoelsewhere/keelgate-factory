@@ -29,7 +29,7 @@ class FakeGitHub:
     def issue(self, number, *labels, body="", pull=None):
         self.items[number] = {
             "id": number * 1000, "state": "open", "title": f"Ticket {number}", "body": body, "labels": list(labels),
-            "user": {"login": "khuonghung"},
+            "user": {"login": "khuonghung"}, "assignees": [],
             "html_url": f"https://github.com/x/{number}", "pull": pull, "events": [(self.now, name) for name in labels]}
 
     def say(self, number, login, body, kind="User"):
@@ -55,7 +55,7 @@ class FakeGitHub:
                 return next(c for cs in self.comments.values() for c in cs if c["id"] == int(ident))
             case "GET", ["issues", number]:
                 item = self.items[int(number)]
-                return {**{k: item[k] for k in ("id", "state", "title", "body", "html_url", "user")},
+                return {**{k: item[k] for k in ("id", "state", "title", "body", "html_url", "user", "assignees")},
                         "labels": [{"name": n} for n in item["labels"]], "pull_request": {} if not item["pull"] else item["pull"]}
             case "GET", ["pulls", number]:
                 return copy.deepcopy(self.items[int(number)]["pull"])
@@ -129,7 +129,7 @@ class FlowTest(unittest.TestCase):
 
     def at_build(self):
         """An issue at build and its pull request, not handed over yet."""
-        self.gh.issue(1, "bug", "stage:build")
+        self.gh.issue(1, "enhancement", "stage:build")
         self.gh.issue(2, body="Closes #1", pull={"head": {"sha": "a" * 40}, "base": {"ref": "main"}})
 
     def push(self, number, letter):
@@ -138,17 +138,17 @@ class FlowTest(unittest.TestCase):
     # ── the way through ─────────────────────────────────────────────────────
 
     def test_ticket_goes_from_spec_to_merge(self):
-        self.gh.issue(1, "bug", "stage:spec")
+        self.gh.issue(1, "enhancement", "stage:spec")
         self.flow.give_spec(1, "The spec.")
-        self.assertEqual(self.labels(1), ["bug", "stage:spec-check"])
+        self.assertEqual(self.labels(1), ["enhancement", "stage:spec-check"])
         self.judge(1, "spec-verifier")
-        self.assertEqual(self.labels(1), ["bug", "stage:spec-review"])
+        self.assertEqual(self.labels(1), ["enhancement", "stage:spec-review"])
         self.judge(1, "po")
-        self.assertEqual(self.labels(1), ["bug", "stage:build"])
+        self.assertEqual(self.labels(1), ["enhancement", "stage:build"])
 
         self.gh.issue(2, body="Fixes #1", pull={"head": {"sha": "a" * 40}, "base": {"ref": "main"}})
         self.flow.built(2, "Built.")
-        self.assertEqual(self.labels(1), ["bug"])
+        self.assertEqual(self.labels(1), ["enhancement"])
         self.assertEqual(self.labels(2), ["stage:build-check"])
         self.judge(2, "build-verifier")
         self.assertEqual(self.labels(2), ["stage:build-check"])
@@ -163,6 +163,36 @@ class FlowTest(unittest.TestCase):
         self.test_ticket_goes_from_spec_to_merge()
         names = [name for _, name in self.gh.started]
         self.assertEqual(sorted(names), sorted(set(names)))
+
+    # ── bugs ────────────────────────────────────────────────────────────────
+
+    def test_bug_skips_the_spec_and_no_check_of_the_build(self):
+        self.gh.issue(1, "bug", "stage:triage")
+        self.flow.take(1, "builder")
+        self.gh.issue(2, body="Fixes #1", pull={"head": {"sha": "a" * 40}, "base": {"ref": "main"}})
+        self.flow.built(2, "Built.")
+        self.judge(2, "build-verifier", "fail")
+        self.judge(2, "risk-reviewer")
+        self.assertEqual(self.labels(2), ["stage:build"])
+        self.push(2, "b")
+        self.flow.built(2, "Built.")
+        for agent, stage in (("build-verifier", "build-check"), ("risk-reviewer", "qa"), ("qa", "review"), ("po", "merge")):
+            self.judge(2, agent)
+            self.assertEqual(self.labels(2), [f"stage:{stage}"])
+
+    def test_bug_gets_no_spec(self):
+        self.gh.issue(1, "bug", "stage:triage")
+        with self.assertRaisesRegex(Refused, "gets no spec"):
+            self.flow.take(1, "scoper")
+        self.assertEqual(self.labels(1), ["bug", "stage:build"], "the label starts builder")
+        with self.assertRaisesRegex(Refused, "gets no spec"):
+            self.flow.needs_spec(1, "It is hard.")
+
+    def test_bug_with_a_spec_can_go_to_build(self):
+        self.gh.issue(1, "bug", "stage:spec")
+        self.flow.give_spec(1, "The spec.")
+        self.flow.take(1, "builder", self.gh.say(1, "khuonghung", f"{MENTION} build it"))
+        self.assertEqual(self.labels(1), ["bug", "doing:build"])
 
     # ── fails ───────────────────────────────────────────────────────────────
 
@@ -411,12 +441,12 @@ class FlowTest(unittest.TestCase):
     # ── an agent that a trigger chose ───────────────────────────────────────
 
     def test_new_ticket_is_taken_without_starting_the_agent_twice(self):
-        self.gh.issue(1, "bug", "stage:triage")
+        self.gh.issue(1, "enhancement", "stage:triage")
         self.flow.take(1, "scoper")
-        self.assertEqual(self.labels(1), ["bug", "doing:spec"])
+        self.assertEqual(self.labels(1), ["enhancement", "doing:spec"])
         self.assertEqual(self.gh.comments, {}, "a label says it")
         self.flow.give_spec(1, "The spec.")
-        self.assertEqual(self.labels(1), ["bug", "stage:spec-check"])
+        self.assertEqual(self.labels(1), ["enhancement", "stage:spec-check"])
 
     def test_small_ticket_goes_to_build_without_a_spec(self):
         self.gh.issue(1, "stage:triage")
@@ -447,6 +477,24 @@ class FlowTest(unittest.TestCase):
         self.gh.items[3]["user"]["login"] = "stranger"
         with self.assertRaisesRegex(Refused, "cannot write"):
             self.flow.take(3, "scoper")
+
+    def test_assigned_ticket_begins_whoever_opened_it(self):
+        self.gh.issue(1, "bug")
+        self.gh.items[1].update(user={"login": "stranger"}, assignees=[{"login": CONFIG["mention"]}])
+        self.flow.take(1, "builder")
+        self.assertEqual(self.labels(1), ["bug", "doing:build"])
+        with self.assertRaisesRegex(Refused, "not at triage"):
+            self.flow.take(1, "builder")
+
+    def test_ticket_that_was_stopped_begins_again_when_it_is_assigned(self):
+        self.gh.issue(1, "stage:spec")
+        self.flow.give_spec(1, "The spec.")
+        self.gh.items[1]["labels"] = []
+        with self.assertRaisesRegex(Refused, "not at triage"):
+            self.flow.take(1, "scoper")
+        self.gh.items[1]["assignees"] = [{"login": CONFIG["mention"]}]
+        self.flow.take(1, "scoper")
+        self.assertEqual(self.labels(1), ["doing:spec"])
 
     def test_only_a_new_ticket_is_taken_without_a_comment(self):
         self.gh.issue(1, "stage:spec-check")
