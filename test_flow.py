@@ -89,6 +89,8 @@ class FakeGitHub:
             case "POST", ["issues", number, "dependencies", "blocked_by"]:
                 self.items[int(number)]["after"].append(body["issue_id"] // 1000)
                 return {}
+            case "GET", ["pulls", number, "files"]:
+                return copy.deepcopy(self.items[int(number)].get("files") or [{"filename": "backend/internal/agents/run.go"}])
             case "GET", ["pulls", number]:
                 return copy.deepcopy(self.items[int(number)]["pull"])
             case "GET", ["issues", number, "comments"]:
@@ -196,6 +198,74 @@ class FlowTest(unittest.TestCase):
         self.test_ticket_goes_from_spec_to_merge()
         names = [name for _, name in self.gh.started]
         self.assertEqual(sorted(names), sorted(set(names)))
+
+    # ── a check that is left out ────────────────────────────────────────────
+
+    def after_build_check(self, *files):
+        """The stage after the build check of a pull request that changes these files."""
+        self.gh.comments.pop(2, None)
+        self.at_build()
+        self.gh.items[2]["files"] = [f if isinstance(f, dict) else {"filename": f} for f in files]
+        self.flow.built(2, "Built.")
+        self.judge(2, "build-verifier")
+        self.assertEqual(self.labels(2), ["stage:build-check"])
+        self.judge(2, "risk-reviewer")
+        return self.labels(2)[0]
+
+    def test_change_of_tests_and_docs_skips_qa(self):
+        plain = ("backend/internal/agents/run_test.go", "backend/internal/agents/testdata/run.json", "README.md",
+                 "frontend/src/app/(chat)/chat.test.tsx", "frontend/e2e/runs.spec.ts", "frontend/docs/README.md")
+        self.assertEqual(self.after_build_check(*plain), "stage:review")
+        said = self.gh.comments[2][-1]["body"]
+        self.assertIn("Risk reviewer: goes to review", said)
+        self.assertIn("**qa was skipped:** only tests or docs change.", said)
+        self.assertNotIn("@khuonghung", said)
+        self.judge(2, "po")
+        self.assertEqual(self.labels(2), ["stage:merge"])
+
+    def test_one_other_file_means_qa(self):
+        others = ("backend/internal/agents/run.go", "backend/internal/toolgateway/test_controller.go", "AGENTS.md", "CLAUDE.md",
+                  "backend/AGENTS.md", ".claude/skills/qa/SKILL.md", ".github/PULL_REQUEST_TEMPLATE.md", "deploy/compose/README.md",
+                  "frontend/src/components/row.stories.tsx", "Makefile", "backend/cmd/x/migrations/1_test.sql",
+                  {"filename": "docs/run_test.md", "previous_filename": "backend/internal/agents/run.go"})
+        for other in others:
+            with self.subTest(other):
+                self.assertEqual(self.after_build_check("README.md", other), "stage:qa")
+
+    def test_person_who_asks_for_qa_gets_it(self):
+        self.assertEqual(self.after_build_check("README.md"), "stage:review")
+        ask = self.gh.say(2, "khuonghung", f"{MENTION} qa this too")
+        self.flow.send(2, "qa", ask, "To qa.")
+        self.assertEqual(self.labels(2), ["stage:qa"])
+        self.judge(2, "qa")
+        self.assertEqual(self.labels(2), ["stage:review"])
+        self.push(2, "b")
+        self.flow.label(module.Ticket(self.flow, 2), self.flow.target(module.Ticket(self.flow, 2)))
+        for agent in ("build-verifier", "risk-reviewer"):
+            self.judge(2, agent)
+        self.assertEqual(self.labels(2), ["stage:qa"])
+
+    # ── the merge ───────────────────────────────────────────────────────────
+
+    def test_people_are_named_once_when_a_ticket_can_be_merged(self):
+        self.test_ticket_goes_from_spec_to_merge()
+        named = [c["body"] for c in self.gh.comments[2] if "@khuonghung" in c["body"]]
+        self.assertEqual(len(named), 1)
+        self.assertIn("Product owner: ready to merge", named[0])
+        self.assertIn("**Ticket 2** passed every check. It waits for you to merge it.", named[0])
+
+    def test_move_to_merge_that_failed_is_finished_without_a_second_comment(self):
+        self.at_build()
+        self.flow.built(2, "Built.")
+        for agent in ("build-verifier", "risk-reviewer", "qa"):
+            self.judge(2, agent)
+        self.gh.fail_labels = 1
+        with self.assertRaises(ApiError):
+            self.judge(2, "po")
+        self.assertEqual(self.labels(2), ["stage:review"])
+        self.judge(2, "po")
+        self.assertEqual(self.labels(2), ["stage:merge"])
+        self.assertEqual(sum("ready to merge" in c["body"] for c in self.gh.comments[2]), 1)
 
     # ── bugs ────────────────────────────────────────────────────────────────
 

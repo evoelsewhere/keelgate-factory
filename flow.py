@@ -96,6 +96,8 @@ class Ticket:
         self.type = (item.get("type") or {}).get("name")
         self.milestone = (item.get("milestone") or {}).get("number")
         self.records, self.spec = [], None
+        # The paths a pull request changes, read when a stage asks for them.
+        self.files = None
         for comment in flow.gh.pages(f"{flow.repo}/issues/{number}/comments"):
             # Anyone can write a comment that looks like a record. Only a bot's count.
             if comment["user"]["login"] not in flow.config["bots"]:
@@ -219,9 +221,21 @@ class Flow:
     def target(self, ticket):
         """The first check the present revision has not passed, or the stage after the last check."""
         for name in self.checks(ticket.kind):
-            if not ticket.passed(name):
+            if not ticket.passed(name) and not self.skips(ticket, name):
                 return name
         return self.names[self.index(self.checks(ticket.kind)[-1]) + 1]
+
+    def skips(self, ticket, name):
+        """Why a check is left out, or nothing: every file of the pull request is of the kind that flow.json names for the
+        stage. The list of files decides, no agent does, and a person who sent the ticket to the stage gets it."""
+        rule = self.stage(name).get("skip")
+        if not rule or ticket.kind != "pull" or any(r["t"] == "sent" and r["stage"] == name for r in ticket.records):
+            return None
+        if ticket.files is None:
+            found = self.gh.pages(f"{self.repo}/pulls/{ticket.number}/files")
+            ticket.files = {path for f in found for path in (f["filename"], f.get("previous_filename")) if path}
+        plain = all(any(re.search(where, path) for where in rule["where"]) for path in ticket.files)
+        return rule["files"] if ticket.files and plain else None
 
     def is_bug(self, ticket):
         """A bug gets no spec and begins at build. The label is on the issue."""
@@ -351,7 +365,7 @@ class Flow:
             self.say(f"#{number} stays at {stage}. It waits for {', '.join(waiting)}.")
             return False
         if ticket.passed(stage):
-            self.label(ticket, self.target(ticket))
+            self.advance(ticket)
         elif not ticket.issue:
             # A person asked for checks of a pull request that is no ticket. Its branch is theirs.
             self.ask_person(ticket, f"{stage} found something, and this pull request belongs to no issue. Correct it, or "
@@ -361,6 +375,24 @@ class Flow:
         else:
             self.label(ticket, self.work(ticket.kind))
         return True
+
+    def advance(self, ticket):
+        """Moves a ticket that passed its check to the next stage. It says which check is left out, and names the people
+        when only they can go on, since GitHub tells nobody about a label."""
+        stage = self.target(ticket)
+        checks = self.checks(ticket.kind)
+        left_out = [f"**{name} was skipped:** {why}. A comment that mentions the bot can still ask for it."
+                    for name in checks if not ticket.passed(name) and (why := self.skips(ticket, name))
+                    and self.index(name) < self.index(stage)]
+        people = [] if self.stage(stage)["agents"] or ticket.kind != "pull" else self.config["people"]
+        said = {"t": "ready" if people else "skipped", "stage": stage, "rev": ticket.rev}
+        # A retry after a failed move must not say it again.
+        if (left_out or people) and not any(said.items() <= r.items() for r in ticket.records):
+            if people:
+                left_out.append(f"{' '.join('@' + p for p in people)} **{ticket.title}** passed every check. It waits for "
+                                "you to merge it.")
+            self.comment(ticket, "ready to merge" if people else f"goes to {stage}", "\n\n".join(left_out), said)
+        self.label(ticket, stage)
 
     # ── commands ────────────────────────────────────────────────────────────
 
@@ -423,10 +455,12 @@ class Flow:
             raise Refused(f"The commit {ticket.rev} already failed. It takes a new commit, or a person's comment.")
         stage = self.target(ticket)
         agents = self.stage(stage)["agents"]
-        self.comment(ticket, f"starts {stage}" if agents else "every check has passed", "This pull request was given to the bot. " + (
-            f"Next: {self.called(agents)}. " + ("Each posts its own result." if len(agents) > 1 else "")
-            if agents else "A person can merge it."), {"t": "begun", "stage": stage, "rev": ticket.rev})
-        self.label(ticket, stage)
+        if agents:
+            self.comment(ticket, f"starts {stage}", f"This pull request was given to the bot. Next: {self.called(agents)}. "
+                         + ("Each posts its own result." if len(agents) > 1 else ""), {"t": "begun", "stage": stage, "rev": ticket.rev})
+            self.label(ticket, stage)
+        else:
+            self.advance(ticket)
         raise Refused("The agents of the stage start by themselves now, you too if you are one. Stop here.")
 
     def new_for(self, ticket, agent):

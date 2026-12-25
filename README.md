@@ -18,12 +18,13 @@ The agents that develop [keelgate](https://github.com/evoelsewhere/keelgate), an
 | `stage:build-check` | pull request | `build-verifier` and `risk-reviewer` | run it, and look for harm |
 | `stage:qa` | pull request | `qa` | uses the change |
 | `stage:review` | pull request | `po`, or a person | accepts it |
-| `stage:merge` | pull request | a person | merges on GitHub |
+| `stage:merge` | pull request | a person | merges on GitHub. `flow.py` names the people of `flow.json` in a comment |
 
 Where the next agent is certain, a label starts it. Where it is not, the trigger asks a model. It reads the event and the descriptions in `keelgate/agents.yaml`, and chooses:
 
 *   **A bug** goes to `builder` at once. It gets no spec: a test that shows the bug comes first, then the fix. Then it goes through every check of the pull request, as anything else. The label `bug` on the issue decides this, and `flow.py` holds everyone to it.
 *   **Another new issue** goes to `scoper`, or to `builder` when it is small. That skips the spec and its checks, and nothing on the pull request. What touches rights, credentials, stored data, a public API, a price or a workflow is never small, and `builder` gives such a ticket back.
+*   **A pull request that changes only tests or docs** skips `qa`, since nobody could see a difference. `flow.py` decides it by the list of files and the patterns in `flow.json`, and says so on the ticket. What changes how agents or the server work, such as `AGENTS.md`, `.claude/`, `.github/` or `deploy/`, is no doc. A comment can still ask for `qa`.
 *   **A comment** that mentions the bot goes to the agent whose work it asks for, or to the run that does this work right now. When the model is not sure, `po` takes it.
 
 An agent that got the wrong ticket passes it on. `scoper` splits a large ticket into 2 to 5 issues. They are worked on one after the other, and the first ticket waits at `stage:parts`.
