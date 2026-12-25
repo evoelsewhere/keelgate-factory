@@ -167,6 +167,8 @@ class Flow:
     def __init__(self, config, gh, say=print):
         self.config, self.gh, self.say = config, gh, say
         self.repo = f"/repos/{config['repo']}"
+        # The agent that runs the command. Its name heads each comment.
+        self.who = None
         self.names = [s["name"] for s in config["stages"]]
 
     # ── the stations ────────────────────────────────────────────────────────
@@ -217,12 +219,18 @@ class Flow:
 
     # ── writing ─────────────────────────────────────────────────────────────
 
-    def comment(self, ticket, text, record):
+    def called(self, agents):
+        return " and ".join(self.config["agents"][agent] for agent in agents)
+
+    def comment(self, ticket, title, text, record=None):
+        """Posts text under a heading that names the agent. All agents write with one account, so only the heading tells
+        a reader who speaks. A comment without a record moves nothing."""
+        text = f"### {self.config['agents'][self.who]}{': ' + title if title else ''}\n\n{text.strip()}"
         # A quoted record must not read as one.
-        text = text.strip().replace(MARK, "<!- keelgate-flow ")
+        text = text.replace(MARK, "<!- keelgate-flow ")
         if len(text) > MAX_COMMENT:
             raise Refused(f"The text has {len(text)} characters. A comment holds {MAX_COMMENT}. Shorten it.")
-        body = f"{text}\n\n{MARK}{json.dumps(record, sort_keys=True)} -->"
+        body = f"{text}\n\n{MARK}{json.dumps(record, sort_keys=True)} -->" if record else text
         made = self.gh.call("POST", f"{self.repo}/issues/{ticket.number}/comments", {"body": body})
         if made["user"]["login"] not in self.config["bots"]:
             raise Refused(f"The comment came from {made['user']['login']}, and flow.json names {' and '.join(self.config['bots'])} "
@@ -245,7 +253,7 @@ class Flow:
 
     def ask_person(self, ticket, why):
         people = " ".join("@" + p for p in self.config["people"])
-        self.comment(ticket, f"**This needs a person.** {why}\n\n{people} Reply with a comment that mentions the bot, "
+        self.comment(ticket, "needs a person", f"{why}\n\n{people} Reply with a comment that mentions the bot, "
                              "and say what to do.", {"t": "human", "stage": ticket.stage, "rev": ticket.rev})
         self.gh.call("POST", f"{self.repo}/issues/{ticket.number}/labels", {"labels": [HUMAN]})
         self.say(f"#{ticket.number} waits for a person.")
@@ -358,6 +366,7 @@ class Flow:
     def take(self, number, agent, comment=None):
         """Begins the station of the agent that a trigger chose, for a person's comment or a new ticket. The label it
         sets starts nobody, since the agent works already."""
+        self.who = agent
         ticket = Ticket(self, number)
         if comment is None:
             self.new_for(ticket, agent)
@@ -369,8 +378,10 @@ class Flow:
             return
         by = self.asked(ticket, comment)
         stage = self.station_of(agent, ticket)
-        alone = len(self.stage(stage)["agents"]) == 1
-        self.comment(ticket, f"{agent if alone else ' and '.join(self.stage(stage)['agents'])} at {stage} for @{by}.",
+        agents = self.stage(stage)["agents"]
+        alone = len(agents) == 1
+        self.comment(ticket, f"begins {stage}" if alone else f"starts {stage}",
+                     f"@{by} asked for it." + ("" if alone else f" {self.called(agents)} work on it now. Each posts its own result."),
                      {"t": "sent", "stage": stage, "by": by, "comment": comment})
         self.label(ticket, stage, again=True, doing=alone)
         if not alone:
@@ -399,13 +410,14 @@ class Flow:
 
     def needs_spec(self, number, why):
         """Builder found that a ticket that came to it without a spec is not small."""
+        self.who = "builder"
         ticket = self.at(number, "build")
         if self.is_bug(ticket):
             raise Refused(f"#{number} is a bug, and a bug gets no spec. If nobody can know what is right, ask a person one "
                           "question.")
         if ticket.kind != "issue" or ticket.spec:
             raise Refused(f"#{number} has a spec. If it is wrong, ask a person.")
-        self.comment(ticket, f"**This needs a spec** (builder)\n\n{why}", {"t": "needs-spec"})
+        self.comment(ticket, "this needs a spec", why, {"t": "needs-spec"})
         self.label(ticket, "spec")
 
     def unstage(self, ticket):
@@ -415,6 +427,7 @@ class Flow:
 
     def split(self, number, parts, text):
         """Makes an issue of each part and starts the first one. The others follow one after the other."""
+        self.who = "scoper"
         ticket = self.at(number, "spec")
         if ticket.part_of:
             raise Refused(f"#{number} is a part of #{ticket.part_of}. A part is not split again. Ask a person if it is too large.")
@@ -438,8 +451,8 @@ class Flow:
                 made.append(issue["number"])
                 issues.append(issue)
             rows = "\n".join(f"{i}. #{n}" for i, n in enumerate(made, 1))
-            self.comment(ticket, f"**Split into {len(made)} parts** (scoper)\n\n{text}\n\n{rows}\n\nThey are worked on "
-                                 "in this order. Each begins when the one before it is closed.", {"t": "split", "parts": made})
+            self.comment(ticket, f"split into {len(made)} parts", f"{text}\n\n{rows}\n\nThey are worked on in this order. "
+                         "Each begins when the one before it is closed.", {"t": "split", "parts": made})
         except ApiError:
             if made:
                 # A second try would make the same issues again.
@@ -464,12 +477,14 @@ class Flow:
         return True
 
     def give_spec(self, number, text):
+        self.who = "scoper"
         ticket = self.at(number, "spec")
-        self.comment(ticket, text, {"t": "spec"})
+        self.comment(ticket, "spec", text, {"t": "spec"})
         ticket = Ticket(self, number)
         self.label(ticket, self.target(ticket))
 
     def built(self, number, text):
+        self.who = "builder"
         ticket = Ticket(self, number)
         if ticket.kind != "pull" or not ticket.open:
             raise Refused(f"#{number} is not an open pull request.")
@@ -482,13 +497,14 @@ class Flow:
             raise Refused(f"#{number} is at {ticket.stage} and #{issue.number} at {issue.stage}. Neither is at build.")
         if any("fail" in ticket.results(name).values() for name in self.checks("pull")):
             raise Refused(f"The commit {ticket.rev} already failed. Push the correction first.")
-        self.comment(ticket, text, {"t": "built", "rev": ticket.rev})
+        self.comment(ticket, "built", text, {"t": "built", "rev": ticket.rev})
         self.label(ticket, self.target(ticket))
         if issue and issue.stage:
             # The pull request carries the ticket from here.
             self.unstage(issue)
 
     def verdict(self, number, agent, result, rev, text):
+        self.who = agent
         ticket = Ticket(self, number)
         stage = ticket.stage
         if stage not in self.checks(ticket.kind) or agent not in self.stage(stage)["agents"]:
@@ -501,9 +517,13 @@ class Flow:
             raise Refused("Your verdict was not recorded. The new revision gets its own run.")
         if agent not in ticket.results(stage):
             title = "passed" if result == "pass" else "did not pass"
-            self.comment(ticket, f"**{stage}: {title}** ({agent}, `{rev[:12]}`)\n\n{text}",
+            self.comment(ticket, f"{stage} {title}", f"{text}\n\n<sub>Judged `{rev[:12]}`.</sub>",
                          {"t": "verdict", "stage": stage, "agent": agent, "result": result, "rev": rev})
         self.settle(number, stage)
+
+    def note(self, number, text):
+        """A comment that moves nothing, such as an answer."""
+        self.say(self.comment(Ticket(self, number), "", text)["html_url"])
 
     def human(self, number, why):
         ticket = Ticket(self, number)
@@ -523,7 +543,7 @@ class Flow:
         if target["on"] != ticket.kind and not (ticket.kind == "issue" and stage == "build"):
             raise Refused(f"{stage} is a stage of {'a pull request' if target['on'] == 'pull' else 'an issue'}, and "
                           f"#{number} is not one.")
-        self.comment(ticket, f"Sent to {stage} for @{by}.\n\n{text}", {"t": "sent", "stage": stage, "by": by, "comment": comment})
+        self.comment(ticket, f"sent to {stage}", f"@{by} asked for it.\n\n{text}", {"t": "sent", "stage": stage, "by": by, "comment": comment})
         self.label(ticket, stage, again=True)
 
     def approve(self, number, comment, text, instead=()):
@@ -541,7 +561,7 @@ class Flow:
         for agent in instead:
             if agent not in agents:
                 raise Refused(f"{stage} is not a station of {agent}.")
-        self.comment(ticket, f"**{stage}: approved by @{by}** in place of {' and '.join(instead)}\n\n{text}",
+        self.comment(ticket, f"{stage} approved by a person", f"@{by} said yes, in place of {self.called(instead)}.\n\n{text}",
                      {"t": "verdict", "stage": stage, "agent": "person", "for": instead, "result": "pass", "rev": ticket.rev,
                       "by": by, "comment": comment})
         ticket = Ticket(self, number)
@@ -595,6 +615,7 @@ class Flow:
 
     def watch(self, now=None):
         """Settles, restarts once or hands to a person every ticket that stands still."""
+        self.who = "watcher"
         now = now or datetime.now(timezone.utc)
         quiet = True
         for stage in self.config["stages"]:
@@ -627,7 +648,7 @@ class Flow:
         if ticket.restarts(name) >= self.config["restarts"]:
             self.ask_person(ticket, f"It stood still at {name} again after a restart.")
             return True
-        self.comment(ticket, f"No result at {name} for {int(minutes)} minutes. Started again.",
+        self.comment(ticket, f"started {name} again", f"There was no result for {int(minutes)} minutes.",
                      {"t": "restart", "stage": name, "rev": ticket.rev})
         self.label(ticket, name, again=True)
         return True
@@ -684,14 +705,18 @@ def parser():
     cmd.add_argument("--agent", required=True)
     cmd.add_argument("--result", required=True, choices=("pass", "fail"))
     cmd.add_argument("--rev", required=True, help="the rev that status printed when you began")
-    add("human", "any agent: stop and ask a person")
+    signed = [add("comment", "any agent: post an answer that moves nothing"), add("human", "any agent: stop and ask a person")]
     cmd = add("send", "any agent: send the ticket to the stage that a person asks for")
+    signed.append(cmd)
     cmd.add_argument("--stage", required=True)
     cmd.add_argument("--comment", required=True, type=int, help="the id of the person's comment")
     cmd = add("approve", "any agent: record a person's yes in place of an agent's verdict")
+    signed.append(cmd)
     cmd.add_argument("--comment", required=True, type=int, help="the id of the person's comment")
     cmd.add_argument("--agent", action="append", default=[],
                      help="whose finding the person accepts, where a stage has more than one agent. Repeat it for both")
+    for cmd in signed:
+        cmd.add_argument("--as", dest="who", required=True, metavar="AGENT", help="your own name. It heads the comment")
     cmd = add("picture", "store a picture and print the Markdown that shows it in a comment", text=False)
     cmd.add_argument("picture", help="a PNG, JPEG or GIF")
     cmd.add_argument("--alt", required=True, help="what it shows, in a few words")
@@ -708,6 +733,9 @@ def main(argv=None):
         text = Path(args.file).read_text("utf-8").strip() if getattr(args, "file", None) else ""
         if getattr(args, "file", None) and not text:
             raise Refused(f"{args.file} is empty.")
+        flow.who = getattr(args, "who", None)
+        if flow.who and flow.who not in config["agents"]:
+            raise Refused(f"{flow.who} is no agent of the factory. Its agents are {', '.join(config['agents'])}.")
         match args.command:
             case "status": flow.status(args.number)
             case "take": flow.take(args.number, args.agent, args.comment)
@@ -717,6 +745,7 @@ def main(argv=None):
             case "spec": flow.give_spec(args.number, text)
             case "built": flow.built(args.number, text)
             case "verdict": flow.verdict(args.number, args.agent, args.result, args.rev, text)
+            case "comment": flow.note(args.number, text)
             case "human": flow.human(args.number, text)
             case "send": flow.send(args.number, args.stage, args.comment, text)
             case "approve": flow.approve(args.number, args.comment, text, args.agent)

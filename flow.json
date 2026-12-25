@@ -4,6 +4,10 @@
   "bots": ["keelgate-bot", "keelgate-evoelsewhere[bot]"],
   "mention": "keelgate-bot",
   "people": ["khuonghung"],
+  "agents": {
+    "scoper": "📝 Scoper", "spec-verifier": "🔍 Spec verifier", "po": "🧭 Product owner", "builder": "🔨 Builder",
+    "build-verifier": "🧪 Build verifier", "risk-reviewer": "🛡️ Risk reviewer", "qa": "🖥️ QA", "watcher": "⏰ Watcher"
+  },
   "returns": 2,
   "restarts": 1,
   "parts": 5,

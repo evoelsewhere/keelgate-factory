@@ -43,6 +43,7 @@ A fail returns the ticket to `spec` or `build`, twice at most. The third fail, o
 
 A label such as `stage:build` starts the agent of that stage. `doing:build` says that it works already, since a comment or a new issue started it.
 
+*   **The heading of a comment names the agent**, such as "🛡️ Risk reviewer: build-check passed". All agents write with the account of the bot.
 *   **The comments are the state.** The last line of each comment of a bot holds a record that GitHub does not show. Records in comments of anyone else do not count.
 *   **A verdict is for one revision:** the spec comment, or the head commit. A new commit goes through every check again.
 *   **The rules come from here,** from the default branch: `flow.py` and [the stations](stations/README.md). The agents can read this repository and not write it, so no ticket and no pull request of keelgate can change the rules it is judged by. [keelstack](https://github.com/evoelsewhere/keelgate/blob/main/.claude/rules/keelstack.md), how code is written, stays with the code.
