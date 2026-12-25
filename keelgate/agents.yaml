@@ -36,7 +36,7 @@ spec:
     # The project board belongs to the organization, so this right cannot be held to one repository.
     - connection:github-evoelsewhere:org_projects:write
     - connection:github-evoelsewhere:contents:keelgate-factory:read
-  budget: {limitUSD: 100, resetCadence: monthly, perRunLimitUSD: 5}
+  budget: {limitUSD: 100, resetCadence: monthly, perRunLimitUSD: 10}
   maxConcurrentRuns: 1
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -65,7 +65,7 @@ spec:
     # The project board belongs to the organization, so this right cannot be held to one repository.
     - connection:github-evoelsewhere:org_projects:write
     - connection:github-evoelsewhere:contents:keelgate-factory:read
-  budget: {limitUSD: 60, resetCadence: monthly, perRunLimitUSD: 3}
+  budget: {limitUSD: 60, resetCadence: monthly, perRunLimitUSD: 10}
   maxConcurrentRuns: 1
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -96,7 +96,7 @@ spec:
     - connection:github-evoelsewhere:contents:keelgate-factory:read
     # Pictures of what was built.
     - connection:github-evoelsewhere:contents:keelgate-evidence:read
-  budget: {limitUSD: 60, resetCadence: monthly, perRunLimitUSD: 2}
+  budget: {limitUSD: 60, resetCadence: monthly, perRunLimitUSD: 10}
   maxConcurrentRuns: 2
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -157,7 +157,7 @@ spec:
     # The project board belongs to the organization, so this right cannot be held to one repository.
     - connection:github-evoelsewhere:org_projects:write
     - connection:github-evoelsewhere:contents:keelgate-factory:read
-  budget: {limitUSD: 100, resetCadence: monthly, perRunLimitUSD: 5}
+  budget: {limitUSD: 100, resetCadence: monthly, perRunLimitUSD: 10}
   maxConcurrentRuns: 1
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -187,7 +187,7 @@ spec:
     # The project board belongs to the organization, so this right cannot be held to one repository.
     - connection:github-evoelsewhere:org_projects:write
     - connection:github-evoelsewhere:contents:keelgate-factory:read
-  budget: {limitUSD: 100, resetCadence: monthly, perRunLimitUSD: 5}
+  budget: {limitUSD: 100, resetCadence: monthly, perRunLimitUSD: 10}
   maxConcurrentRuns: 1
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -219,7 +219,7 @@ spec:
     # Pictures of what was built.
     - connection:github-evoelsewhere:contents:keelgate-evidence:read
     - connection:github-evoelsewhere:contents:keelgate-evidence:write
-  budget: {limitUSD: 100, resetCadence: monthly, perRunLimitUSD: 5}
+  budget: {limitUSD: 100, resetCadence: monthly, perRunLimitUSD: 10}
   maxConcurrentRuns: 1
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -248,5 +248,5 @@ spec:
     # The project board belongs to the organization, so this right cannot be held to one repository.
     - connection:github-evoelsewhere:org_projects:write
     - connection:github-evoelsewhere:contents:keelgate-factory:read
-  budget: {limitUSD: 30, resetCadence: monthly, perRunLimitUSD: 1}
+  budget: {limitUSD: 50, resetCadence: monthly, perRunLimitUSD: 10}
   maxConcurrentRuns: 1
