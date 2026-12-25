@@ -140,6 +140,7 @@ class FlowTest(unittest.TestCase):
         self.gh, self.said = FakeGitHub(), []
         self.config = copy.deepcopy(CONFIG)
         self.flow = Flow(self.config, self.gh, self.said.append)
+        self.flow.who = "po"
 
     def labels(self, number):
         return self.gh.items[number]["labels"]
@@ -361,7 +362,7 @@ class FlowTest(unittest.TestCase):
         self.gh.issue(1, "stage:spec")
         self.flow.give_spec(1, "The spec.")
         self.gh.items[1]["labels"].append("needs:human")
-        self.flow.comment(module.Ticket(self.flow, 1), "no", {"t": "verdict", "stage": "spec-check", "agent": "spec-verifier",
+        self.flow.comment(module.Ticket(self.flow, 1), "", "no", {"t": "verdict", "stage": "spec-check", "agent": "spec-verifier",
                                                               "result": "fail", "rev": self.rev(1)})
         self.flow.approve(1, self.gh.say(1, "khuonghung", f"{MENTION} it is fine"), "Fine.")
         self.assertEqual(self.labels(1), ["stage:spec-review"])
@@ -448,7 +449,7 @@ class FlowTest(unittest.TestCase):
         self.flow.built(2, "Built.")
         ticket = module.Ticket(self.flow, 2)
         for agent in ("build-verifier", "risk-reviewer"):
-            self.flow.comment(ticket, "ok", {"t": "verdict", "stage": "build-check", "agent": agent, "result": "pass",
+            self.flow.comment(ticket, "", "ok", {"t": "verdict", "stage": "build-check", "agent": agent, "result": "pass",
                                             "rev": ticket.rev})
         self.flow.watch(START + timedelta(hours=5))
         self.assertEqual(self.labels(2), ["stage:qa"])
@@ -646,6 +647,36 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(self.labels(1), ["stage:triage"])
         with self.assertRaisesRegex(Refused, "splits it there"):
             self.flow.send(1, "parts", self.gh.say(1, "khuonghung", f"{MENTION} split"), "Split it.")
+
+    # ── who speaks ──────────────────────────────────────────────────────────
+
+    def headings(self, number):
+        return [c["body"].partition("\n")[0] for c in self.gh.comments[number]]
+
+    def test_heading_names_the_agent_and_what_it_did(self):
+        self.gh.issue(1, "enhancement", "stage:spec")
+        self.flow.give_spec(1, "Text")
+        self.judge(1, "spec-verifier")
+        self.assertEqual(self.headings(1), ["### 📝 Scoper: spec", "### 🔍 Spec verifier: spec-check passed"])
+
+    def test_comment_for_two_agents_names_them_and_who_sent_it(self):
+        self.at_build()
+        comment = self.gh.say(2, "khuonghung", f"{MENTION} review this")
+        self.flow.send(2, "build-check", comment, "Please check it.")
+        self.assertEqual(self.headings(2)[-1], "### 🧭 Product owner: sent to build-check")
+        comment = self.gh.say(2, "khuonghung", f"{MENTION} again")
+        with self.assertRaises(Refused):
+            self.flow.take(2, "risk-reviewer", comment)
+        last = self.gh.comments[2][-1]["body"]
+        self.assertIn("### 🛡️ Risk reviewer: starts build-check", last)
+        self.assertIn("🧪 Build verifier and 🛡️ Risk reviewer work on it now", last)
+
+    def test_note_is_signed_and_moves_nothing(self):
+        self.gh.issue(1)
+        self.flow.note(1, "It is at triage.")
+        self.assertEqual(self.gh.comments[1][-1]["body"], "### 🧭 Product owner\n\nIt is at triage.")
+        self.flow.take(1, "scoper")
+        self.assertEqual(self.labels(1), ["doing:spec"], "the ticket still counts as new")
 
     # ── the fields of an issue ──────────────────────────────────────────────
 

@@ -23,6 +23,10 @@ def agents_of(trigger):
 
 
 class DeclaredTest(unittest.TestCase):
+    def test_comments_call_an_agent_as_the_console_does(self):
+        self.assertEqual({name: called.split(" ", 1)[1] for name, called in FLOW["agents"].items()},
+                         {name: spec["displayName"] for name, spec in AGENTS.items()})
+
     def test_each_stage_starts_its_agents(self):
         started = {(t["match"]["label.name"][0], t["eventType"], agent)
                    for t in TRIGGERS.values() if "label.name" in t.get("match", {}) for agent in agents_of(t)}
