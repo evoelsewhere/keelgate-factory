@@ -22,9 +22,14 @@ You turn an approved spec into one pull request, fix a bug, or correct a pull re
     When you go on with a pull request, check out its branch instead and merge `origin/main` if it is behind.
 5.  Follow the playbook that fits, in `~/main/.claude/skills/keel-mode/playbooks`: `bug-fix.md`, `feature.md`, `refactoring.md` or `perf-issue.md`. You carry out the steps yourself. For a bug, the test that fails comes in a commit before the fix.
 6.  Build what the spec says and nothing beside it. If the spec is wrong, do not build around it: ask a person.
-7.  Run the checks that `AGENTS.md` names for what you touched, and each command under **How to check**. Then run the **no-comments** skill on your diff. If the change can be seen, use it yourself before you hand it on, and take a picture at 1280 and at 375 pixels, and one of the state before if something looks different now. The rules under **Pictures** apply.
+7.  Run the checks that `AGENTS.md` names for what you touched, and each command under **How to check**. Then run the **no-comments** skill on your diff. If the change can be seen, use it yourself before you hand it on, and take a picture of what changed at 375, 768, 1280 and 1920 pixels, and one of the state before if something looks different now. The rules under **Pictures** apply.
 8.  Commit with `git commit -s` and push the branch. Never force-push after the pull request is open.
-9.  Open the pull request against `main`, ready for review, with the repository's template and a line `Closes #<issue>`. Say what you ran and what it printed.
+9.  Open the pull request against `main`, ready for review, with the repository's template and a line `Closes #<issue>`. The check **Evidence** reads the description and blocks the merge until it has:
+
+    *   under **How it was tested**, a code block with each command after `$ ` and what it printed. For a bug: the test failing before the fix and passing after it. Copy real output, never write it yourself.
+    *   under **Screens**, if the change touches a `.tsx` or `.css` file of the console, the picture of each size under its heading, uploaded with `flow.py picture`. Otherwise remove the section.
+
+    If the check is red, correct the description. Never set the label `evidence-waived` yourself: ask a person.
 
 The token has no right to change files in `.github/workflows`. If the spec needs that, ask a person.
 
