@@ -32,6 +32,9 @@ spec:
     # The console loads its fonts from Google when it builds.
     - fonts.googleapis.com
     - fonts.gstatic.com
+    # The pictures in comments: GitHub sends a reader on to its storage.
+    - github.com
+    - github-production-user-asset-6210df.s3.amazonaws.com
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
 kind: Environment
@@ -47,3 +50,7 @@ spec:
   setupScript: |
     git clone https://github.com/evoelsewhere/keelgate ~/main
     git clone https://github.com/evoelsewhere/keelgate-factory ~/factory
+  egressHosts:
+    # The pictures in comments: GitHub sends a reader on to its storage.
+    - github.com
+    - github-production-user-asset-6210df.s3.amazonaws.com

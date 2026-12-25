@@ -8,6 +8,7 @@ import unittest
 from contextlib import redirect_stderr
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 import flow as module
 from flow import ApiError, Flow, Refused
@@ -15,6 +16,7 @@ from flow import ApiError, Flow, Refused
 CONFIG = json.loads(Path(__file__).with_name("flow.json").read_text("utf-8"))
 BOT, APP = CONFIG["bots"]
 MENTION = "@" + CONFIG["mention"]
+REPO_ID = 7
 START = datetime(2026, 12, 24, 8, 0, tzinfo=timezone.utc)
 
 
@@ -24,7 +26,7 @@ class FakeGitHub:
     def __init__(self):
         self.items, self.comments, self.started, self.board = {}, {}, [], {}
         self.next, self.now, self.permission = 100, START, {"khuonghung": "admin", "stranger": "read", BOT: "write"}
-        self.bot, self.files, self.fail_after = BOT, {}, 99
+        self.bot, self.uploads, self.fail_after = BOT, [], 99
         self.no_relations = False
 
     def issue(self, number, *labels, body="", pull=None):
@@ -40,6 +42,10 @@ class FakeGitHub:
             "id": self.next, "body": body, "user": {"login": login, "type": kind}, "html_url": f"https://c/{self.next}",
             "issue_url": f"https://api.github.com/repos/x/y/issues/{number}"})
         return self.next
+
+    def upload(self, repo_id, path, kind):
+        self.uploads.append((repo_id, path.name, kind))
+        return f"https://github.com/user-attachments/assets/{len(self.uploads)}"
 
     def pages(self, path):
         return self.call("GET", path)
@@ -104,12 +110,8 @@ class FakeGitHub:
                 return self.set(int(number), body["labels"])
             case "GET", ["collaborators", login, "permission"]:
                 return {"permission": self.permission.get(login, "none")}
-            case "PUT", ["contents", *name]:
-                key = "/".join([*parts[1:3], *name])
-                if key in self.files:
-                    raise ApiError(422, "sha wasn't supplied")
-                self.files[key] = body["content"]
-                return {}
+            case "GET", []:
+                return {"id": REPO_ID}
             case "POST", ["labels"]:
                 raise ApiError(422, "already_exists")
         raise AssertionError(f"unexpected call {method} {path}")
@@ -763,22 +765,28 @@ class FlowTest(unittest.TestCase):
 
     # ── pictures ────────────────────────────────────────────────────────────
 
-    def test_picture_is_stored_once_and_shown(self):
+    def test_picture_is_uploaded_and_shown(self):
         with tempfile.TemporaryDirectory() as folder:
             shot = Path(folder, "List.PNG")
             shot.write_bytes(b"picture")
-            for _ in range(2):
-                self.flow.picture(2, shot, "the [empty] list")
+            self.flow.picture(shot, "the [empty] list")
             Path(folder, "notes.txt").write_text("x")
             with self.assertRaisesRegex(Refused, "not a picture"):
-                self.flow.picture(2, Path(folder, "notes.txt"), "notes")
+                self.flow.picture(Path(folder, "notes.txt"), "notes")
             shot.write_bytes(b"x" * (module.MAX_PICTURE + 1))
             with self.assertRaisesRegex(Refused, "smaller"):
-                self.flow.picture(2, shot, "large")
-        [name] = self.gh.files
-        self.assertRegex(name, rf"^{CONFIG['evidence']}/2/[0-9a-f]{{12}}\.png$")
-        path = name.removeprefix(CONFIG["evidence"] + "/")
-        self.assertEqual(self.said, [f"![the (empty) list](https://github.com/{CONFIG['evidence']}/blob/main/{path}?raw=true)"] * 2)
+                self.flow.picture(shot, "large")
+        self.assertEqual(self.gh.uploads, [(REPO_ID, "List.PNG", "image/png")])
+        self.assertEqual(self.said, ["![the (empty) list](https://github.com/user-attachments/assets/1)"])
+
+    def test_upload_goes_to_github_with_the_file(self):
+        with patch.object(module.subprocess, "run") as run:
+            run.return_value.configure_mock(returncode=0, stdout='{"url": "https://github.com/user-attachments/assets/2"}')
+            url = module.GitHub().upload(7, Path("/tmp/a b.png"), "image/png")
+        self.assertEqual(url, "https://github.com/user-attachments/assets/2")
+        cmd = run.call_args.args[0]
+        self.assertIn("https://uploads.github.com/user-attachments/assets?name=a+b.png&content_type=image%2Fpng&repository_id=7", cmd)
+        self.assertEqual(cmd[-2:], ["--input", "/tmp/a b.png"])
 
     # ── the project ─────────────────────────────────────────────────────────
 

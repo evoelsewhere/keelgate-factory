@@ -7,8 +7,6 @@ pull request. See README.md in this folder.
 """
 
 import argparse
-import base64
-import hashlib
 import json
 import os
 import re
@@ -16,6 +14,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlencode
 
 PREFIX = "stage:"
 # The label of a stage whose agent works already, because a person's comment or the triage started it. No trigger listens
@@ -26,8 +25,9 @@ MARK = "<!-- keelgate-flow "
 RECORD = re.compile(r"<!-- keelgate-flow (\{.*\}) -->\s*\Z")
 CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b", re.IGNORECASE)
 MAX_COMMENT = 60000
-PICTURES = {".png", ".jpg", ".jpeg", ".gif"}
-MAX_PICTURE = 3_000_000
+PICTURES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
+# GitHub takes no larger one.
+MAX_PICTURE = 10 * 1024 * 1024
 
 
 def is_stage(label):
@@ -51,8 +51,17 @@ class GitHub:
         cmd = ["gh", "api", "--method", method, path]
         if body is not None:
             cmd += ["--input", "-"]
-        done = subprocess.run(cmd, input=None if body is None else json.dumps(body), capture_output=True,
-                              text=True, encoding="utf-8", timeout=60)
+        return self.run(cmd, None if body is None else json.dumps(body))
+
+    def upload(self, repo_id, path, kind):
+        """Uploads a picture for a comment and returns its address, as a person does by dropping a file. GitHub documents
+        no route for it. `gh issue comment --attach` calls this one."""
+        query = urlencode({"name": path.name, "content_type": kind, "repository_id": repo_id})
+        return self.run(["gh", "api", "--method", "POST", f"https://uploads.github.com/user-attachments/assets?{query}",
+                         "-H", "Content-Type: application/octet-stream", "--input", str(path)])["url"]
+
+    def run(self, cmd, text=None):
+        done = subprocess.run(cmd, input=text, capture_output=True, text=True, encoding="utf-8", timeout=60)
         if done.returncode != 0:
             found = re.search(r"HTTP (\d{3})", done.stderr)
             raise ApiError(int(found.group(1)) if found else 0, done.stderr.strip()[:500])
@@ -598,26 +607,18 @@ class Flow:
         self.project(ticket, self.stage(stage)["status"])
         self.settle(number, stage)
 
-    def picture(self, number, path, alt):
-        """Stores a picture in the evidence repository and prints the Markdown that shows it. GitHub's API takes no
-        attachment, and a commit in the developed repository would need the right that also merges."""
+    def picture(self, path, alt):
+        """Uploads a picture to GitHub and prints the Markdown that shows it. An upload cannot be taken back."""
         path = Path(path)
-        if path.suffix.lower() not in PICTURES:
+        kind = PICTURES.get(path.suffix.lower())
+        if not kind:
             raise Refused(f"{path.name} is not a picture. Take {', '.join(sorted(PICTURES))}.")
-        data = path.read_bytes()
-        if len(data) > MAX_PICTURE:
-            raise Refused(f"{path.name} has {len(data)} bytes. A picture may have {MAX_PICTURE}. Make it smaller.")
-        # The same picture gets the same name, so a second run stores nothing twice.
-        name = f"{number}/{hashlib.sha256(data).hexdigest()[:12]}{path.suffix.lower()}"
-        repo = self.config["evidence"]
-        try:
-            self.gh.call("PUT", f"/repos/{repo}/contents/{name}", {
-                "message": f"Evidence for #{number}", "content": base64.b64encode(data).decode("ascii")})
-        except ApiError as err:
-            if err.status != 422:
-                raise
+        size = path.stat().st_size
+        if size > MAX_PICTURE:
+            raise Refused(f"{path.name} has {size} bytes. A picture may have {MAX_PICTURE}. Make it smaller.")
+        url = self.gh.upload(self.gh.call("GET", self.repo)["id"], path, kind)
         alt = alt.replace("[", "(").replace("]", ")")
-        self.say(f"![{alt}](https://github.com/{repo}/blob/main/{name}?raw=true)")
+        self.say(f"![{alt}]({url})")
 
     def asked(self, ticket, comment):
         """The login of the comment's author, who must be allowed to write to the repository. An agent cannot say that
@@ -745,8 +746,8 @@ def parser():
                      help="whose finding the person accepts, where a stage has more than one agent. Repeat it for both")
     for cmd in signed:
         cmd.add_argument("--as", dest="who", required=True, metavar="AGENT", help="your own name. It heads the comment")
-    cmd = add("picture", "store a picture and print the Markdown that shows it in a comment", text=False)
-    cmd.add_argument("picture", help="a PNG, JPEG or GIF")
+    cmd = add("picture", "upload a picture and print the Markdown that shows it in a comment", number=False, text=False)
+    cmd.add_argument("picture", help="a PNG, JPEG, GIF or WebP")
     cmd.add_argument("--alt", required=True, help="what it shows, in a few words")
     add("watch", "watcher: move, restart or hand over what stands still", number=False, text=False)
     add("labels", "make the labels in the repository", number=False, text=False)
@@ -777,7 +778,7 @@ def main(argv=None):
             case "human": flow.human(args.number, text)
             case "send": flow.send(args.number, args.stage, args.comment, text)
             case "approve": flow.approve(args.number, args.comment, text, args.agent)
-            case "picture": flow.picture(args.number, args.picture, args.alt)
+            case "picture": flow.picture(args.picture, args.alt)
             case "watch": flow.watch()
             case "labels": flow.labels()
     except Refused as err:
