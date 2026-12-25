@@ -22,7 +22,10 @@
     {"name": "spec-review", "on": "issue", "agents": ["po"],                              "stuck_minutes": 30,  "status": "In progress"},
     {"name": "build",       "on": "pull",  "agents": ["builder"],                         "stuck_minutes": 180, "status": "In progress"},
     {"name": "build-check", "on": "pull",  "agents": ["build-verifier", "risk-reviewer"], "stuck_minutes": 90,  "status": "In review"},
-    {"name": "qa",          "on": "pull",  "agents": ["qa"],                              "stuck_minutes": 90,  "status": "In review"},
+    {"name": "qa",          "on": "pull",  "agents": ["qa"],                              "stuck_minutes": 90,  "status": "In review",
+     "skip": {"files": "only tests or docs change", "where": [
+       "^backend/.*(_test\\.go|/testdata/[^/].*)$", "^frontend/(src|e2e)/.*\\.(test|spec)\\.(ts|tsx)$",
+       "^(?!\\.|deploy/|factory/)(?!.*(^|/)(AGENTS|CLAUDE)\\.md$).*\\.md$"]}},
     {"name": "review",      "on": "pull",  "agents": ["po"],                              "stuck_minutes": 30,  "status": "In review"},
     {"name": "merge",       "on": "pull",  "agents": [],                                  "stuck_minutes": 0,   "status": "In review"}
   ]
