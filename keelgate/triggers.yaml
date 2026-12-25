@@ -1,5 +1,6 @@
 # What starts each agent. A stage label is the only way from one station to the next, and flow.py is the only one that
-# sets it. The usual beginning is an issue that somebody assigns to keelgate-bot. GitHub lets nobody without triage rights
+# sets it. The usual beginning is an issue that somebody assigns to keelgate-bot, or a pull request that names it as
+# assignee or reviewer. GitHub lets nobody without triage rights
 # assign or label a ticket, and factory-new takes the issues of members only, so an
 # outsider's issue starts nothing. Leave factory-new off if a person should choose the issues.
 # Where the next agent is not certain, for a new issue and for a comment, a model reads the event and the descriptions in
@@ -31,6 +32,42 @@ spec:
     Its labels: {{ issue.labels.0.name }} {{ issue.labels.1.name }} {{ issue.labels.2.name }}
 
     {{ issue.body }}
+  maxParallel: 1
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
+  name: factory-pull-assigned
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
+spec:
+  integration: github-evoelsewhere
+  eventType: pull_request
+  match:
+    action: [assigned]
+    assignee.login: [keelgate-bot]
+    repository.full_name: [evoelsewhere/keelgate]
+  # One agent starts the checks, and the label starts both of the first check. This one has the small sandbox.
+  agent: risk-reviewer
+  promptTemplate: "Pull request {{ pull_request.number }} was given to the bot to check. Start its checks as README.md says, then stop."
+  maxParallel: 1
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
+  name: factory-pull-review-requested
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
+spec:
+  integration: github-evoelsewhere
+  eventType: pull_request
+  match:
+    action: [review_requested]
+    requested_reviewer.login: [keelgate-bot]
+    repository.full_name: [evoelsewhere/keelgate]
+  # One agent starts the checks, and the label starts both of the first check. This one has the small sandbox.
+  agent: risk-reviewer
+  promptTemplate: "Pull request {{ pull_request.number }} was given to the bot to check. Start its checks as README.md says, then stop."
   maxParallel: 1
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1

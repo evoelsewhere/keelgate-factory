@@ -64,6 +64,14 @@ class DeclaredTest(unittest.TestCase):
         self.assertEqual(spec["match"]["assignee.login"], [FLOW["mention"]])
         self.assertEqual(spec["routing"], TRIGGERS["factory-triage"]["routing"])
 
+    def test_pull_request_given_to_the_bot_starts_one_agent(self):
+        for name, action, person in (("factory-pull-assigned", "assigned", "assignee"),
+                                     ("factory-pull-review-requested", "review_requested", "requested_reviewer")):
+            spec = TRIGGERS[name]
+            self.assertEqual((spec["eventType"], spec["match"]["action"]), ("pull_request", [action]))
+            self.assertEqual(spec["match"][f"{person}.login"], [FLOW["mention"]])
+            self.assertEqual(agents_of(spec), ["risk-reviewer"])
+
     def test_only_a_choice_of_one_is_routed(self):
         """A stage of two agents needs both, and a model must not leave one out."""
         self.assertEqual({n for n, t in TRIGGERS.items() if "routing" in t}, {"factory-assigned", "factory-new", "factory-triage", "factory-comment"})

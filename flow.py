@@ -77,11 +77,13 @@ class Ticket:
         self.id, self.open, self.title, self.body = item["id"], item["state"] == "open", item["title"], item["body"] or ""
         self.url = item["html_url"]
         self.labels = [label["name"] for label in item["labels"]]
-        # GitHub lets only people with triage rights assign an issue, so the bot as an assignee is a person's order.
-        self.assigned = flow.config["mention"] in [user["login"] for user in item["assignees"]]
         self.kind = "pull" if item.get("pull_request") else "issue"
         pull = flow.gh.call("GET", f"{flow.repo}/pulls/{number}") if self.kind == "pull" else None
         self.author = item["user"]["login"]
+        # GitHub lets only people with triage rights assign a ticket, so the bot beside it is a person's order. A pull
+        # request can name it as the reviewer too.
+        given = item["assignees"] + (pull.get("requested_reviewers", []) if pull else [])
+        self.assigned = flow.config["mention"] in [user["login"] for user in given]
         self.type = (item.get("type") or {}).get("name")
         self.milestone = (item.get("milestone") or {}).get("number")
         self.records, self.spec = [], None
@@ -368,6 +370,8 @@ class Flow:
         sets starts nobody, since the agent works already."""
         self.who = agent
         ticket = Ticket(self, number)
+        if comment is None and ticket.kind == "pull":
+            self.begin_checks(ticket)
         if comment is None:
             self.new_for(ticket, agent)
             stage = self.station_of(agent, ticket)
@@ -387,6 +391,30 @@ class Flow:
         if not alone:
             raise Refused(f"{stage} has more than one agent. Each one starts by itself now, you too. Stop here.")
 
+    def begin_checks(self, ticket):
+        """Starts the checks of a pull request that a person gave to the bot. It always ends the run, since the agents
+        of the stage start by the label."""
+        number = ticket.number
+        if ticket.needs_human:
+            raise Refused(f"#{number} waits for a person.")
+        if not ticket.open:
+            raise Refused(f"#{number} is closed.")
+        if ticket.stage:
+            raise Refused(f"#{number} is at {ticket.stage} already.")
+        if not ticket.assigned:
+            raise Refused(f"#{number} names {self.config['mention']} neither as assignee nor as reviewer.")
+        if ticket.issue and Ticket(self, ticket.issue).stage == "build":
+            raise Refused(f"builder still works on #{number} for #{ticket.issue}. It hands it over itself.")
+        if any("fail" in ticket.results(name).values() for name in self.checks("pull")):
+            raise Refused(f"The commit {ticket.rev} already failed. It takes a new commit, or a person's comment.")
+        stage = self.target(ticket)
+        agents = self.stage(stage)["agents"]
+        self.comment(ticket, f"starts {stage}" if agents else "every check has passed", "This pull request was given to the bot. " + (
+            f"Next: {self.called(agents)}. " + ("Each posts its own result." if len(agents) > 1 else "")
+            if agents else "A person can merge it."), {"t": "begun", "stage": stage, "rev": ticket.rev})
+        self.label(ticket, stage)
+        raise Refused("The agents of the stage start by themselves now, you too if you are one. Stop here.")
+
     def new_for(self, ticket, agent):
         """Refuses a ticket that is not new, and one that nobody who can write asked for."""
         number = ticket.number
@@ -400,7 +428,7 @@ class Flow:
             raise Refused(f"#{number} has a spec, and only its checks lead from there to build.")
         if ticket.stage == "triage":
             return
-        if ticket.stage or ticket.records and not ticket.assigned or ticket.kind == "pull":
+        if ticket.stage or ticket.records and not ticket.assigned:
             raise Refused(f"#{number} is at {ticket.stage}, not at triage.")
         if ticket.part_of:
             raise Refused(f"#{number} is a part of #{ticket.part_of}, and its turn has not come.")
@@ -689,7 +717,7 @@ def parser():
         return cmd
 
     add("status", "print the ticket, its spec and its verdicts as JSON", text=False)
-    cmd = add("take", "the agent that a trigger chose: begin with your station", text=False)
+    cmd = add("take", "the agent that a trigger chose: begin with your station, or start the checks of a pull request", text=False)
     cmd.add_argument("--agent", required=True)
     cmd.add_argument("--comment", type=int, help="the id of the person's comment that asks for it")
     cmd = add("describe", "scoper and builder: fill in the type, priority and effort of an issue", text=False)

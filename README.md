@@ -33,6 +33,7 @@ A fail returns the ticket to `spec` or `build`, twice at most. The third fail, o
 ## Use it
 
 *   **Begin:** assign an issue of keelgate to `keelgate-bot`. The factory takes it from there to a pull request that is ready to merge, and asks you only when it must. It takes triage rights, so an issue of an outsider starts nothing until one of you assigns it. Assign it again to begin again after you stopped it. The label `stage:triage` does the same, and `stage:spec` goes to `scoper` without a choice.
+*   **Have a pull request checked:** choose `keelgate-bot` as its reviewer or its assignee. It goes through the build check, QA and the review, also when it is your own and names no issue. The results are comments: the bot never approves on GitHub, so its review stays open there. If a check fails, `builder` corrects the branch.
 *   **Begin without anyone:** turn on the trigger `factory-new`. Then each new issue of a member begins at once. Leave it off if you also file issues that nobody should work on yet.
 *   **Answer or decide:** write a comment that mentions `@keelgate-bot`, such as "@keelgate-bot yes, go on" or "@keelgate-bot send it back, the list needs a search". "@keelgate-bot review this" on any pull request has it checked, also on one of your own. It takes requests from the people in `senderRestriction` of `factory-comment` in [`triggers.yaml`](keelgate/triggers.yaml) who can write to the repository.
 *   **Stop:** remove the stage label, and stop the run in keelgate.
