@@ -33,7 +33,7 @@ A fail returns the ticket to `spec` or `build`, twice at most. The third fail, o
 
 *   **Begin:** put the label `stage:triage` on an issue of keelgate, or `stage:spec` to go to `scoper` without a choice. It takes triage rights there, so an issue of an outsider starts nothing.
 *   **Begin by itself:** turn on the trigger `factory-new`. Then each new issue of a member begins at once. Leave it off if you also file issues that nobody should work on yet.
-*   **Answer or decide:** write a comment that mentions `@keelgate-bot`, such as "@keelgate-bot yes, go on" or "@keelgate-bot send it back, the list needs a search". "@keelgate-bot review this" on any pull request has it checked, also on one of your own. It takes requests from people who can write to the repository.
+*   **Answer or decide:** write a comment that mentions `@keelgate-bot`, such as "@keelgate-bot yes, go on" or "@keelgate-bot send it back, the list needs a search". "@keelgate-bot review this" on any pull request has it checked, also on one of your own. It takes requests from the people in `senderRestriction` of `factory-comment` in [`triggers.yaml`](keelgate/triggers.yaml) who can write to the repository.
 *   **Stop:** remove the stage label, and stop the run in keelgate.
 
 ## How it works
@@ -42,7 +42,7 @@ A fail returns the ticket to `spec` or `build`, twice at most. The third fail, o
 
 A label such as `stage:build` starts the agent of that stage. `doing:build` says that it works already, since a comment or a new issue started it.
 
-*   **The comments are the state.** The last line of each comment of the bot holds a record that GitHub does not show. Records in comments of anyone else do not count.
+*   **The comments are the state.** The last line of each comment of a bot holds a record that GitHub does not show. Records in comments of anyone else do not count.
 *   **A verdict is for one revision:** the spec comment, or the head commit. A new commit goes through every check again.
 *   **The rules come from here,** from the default branch: `flow.py` and [the stations](stations/README.md). The agents can read this repository and not write it, so no ticket and no pull request of keelgate can change the rules it is judged by. [keelstack](https://github.com/evoelsewhere/keelgate/blob/main/.claude/rules/keelstack.md), how code is written, stays with the code.
 
@@ -50,7 +50,7 @@ All agents write as one bot, so a record says which agent wrote it and does not 
 
 | File | Holds |
 | --- | --- |
-| [`flow.json`](flow.json) | the stages, their agents and limits, the bot, the people to ask, the repository for pictures and the project |
+| [`flow.json`](flow.json) | the stages, their agents and limits, the bots, the people to ask, the repository for pictures and the project |
 | [`flow.py`](flow.py) | the moves. `python3 flow.py --help` lists them |
 | [`stations/`](stations/README.md) | what each agent does |
 | [`keelgate/`](keelgate/agents.yaml) | the agents, their sandboxes and the triggers |
@@ -68,7 +68,7 @@ Do the steps in this order. Until step 5 nothing starts by itself.
 
 1.  **Protect `main`, in both repositories.** A merge into keelgate deploys to the live server, and there the right to push branches is also the right to merge. A merge here changes the agents and what they may do. Add a ruleset for `main` on GitHub: a pull request is required, with one approval, dismissed by new commits, from someone other than the last pusher, with the checks of CI, and without a bypass for the App.
 2.  **Give the GitHub App what it needs.** Repository permissions: contents, issues, pull requests and commit statuses to write, checks and actions to read. Organization permission: projects to write. Events: `issues`, `issue_comment` and `pull_request`. An App that the console made lacks the projects permission. Leave `workflows` out. Install it on both repositories, since the import and the agents read this one, and on the one for pictures.
-3.  **Fill in `flow.json`:** `bot` is the App's login with `[bot]` at the end, which writes the comments. `mention` is the account that people name in a comment. GitHub does not suggest an App's name while you type, so it is a user account of its own. `keelgate/triggers.yaml` names it too. `people` are the logins to ask.
+3.  **Fill in `flow.json`:** `bots` are the accounts whose comments count as records: the user account that writes them, and the App's login with `[bot]` at the end, which writes them without a comment token. `mention` is the account that people name in a comment. GitHub does not suggest an App's name while you type, so it is a user account of its own. `factory-comment` in `keelgate/triggers.yaml` names it too, and lists in `senderRestriction.ids` everyone who may ask the bot. Add a person there when one joins. Do not use `roles` there: the bot's account is a member as well, and its own comments would start runs. When the comment token expires, comments fail and tickets stand still, so replace it before that day. `people` are the logins to ask.
 4.  **Make the labels,** with `gh` signed in as someone who may write to the repository:
 
     ```bash

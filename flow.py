@@ -82,8 +82,8 @@ class Ticket:
         self.author = item["user"]["login"]
         self.records, self.spec = [], None
         for comment in flow.gh.pages(f"{flow.repo}/issues/{number}/comments"):
-            # Anyone can write a comment that looks like a record. Only the bot's count.
-            if comment["user"]["login"] != flow.config["bot"]:
+            # Anyone can write a comment that looks like a record. Only a bot's count.
+            if comment["user"]["login"] not in flow.config["bots"]:
                 continue
             found = RECORD.search(comment["body"] or "")
             if not found:
@@ -110,8 +110,8 @@ class Ticket:
 
     @property
     def part_of(self):
-        """The issue that this one was split from. Only the bot's own issue can say so."""
-        found = RECORD.search(self.body) if self.author == self.flow.config["bot"] else None
+        """The issue that this one was split from. Only a bot's own issue can say so."""
+        found = RECORD.search(self.body) if self.author in self.flow.config["bots"] else None
         return json.loads(found.group(1))["of"] if found else None
 
     @property
@@ -212,9 +212,9 @@ class Flow:
             raise Refused(f"The text has {len(text)} characters. A comment holds {MAX_COMMENT}. Shorten it.")
         body = f"{text}\n\n{MARK}{json.dumps(record, sort_keys=True)} -->"
         made = self.gh.call("POST", f"{self.repo}/issues/{ticket.number}/comments", {"body": body})
-        if made["user"]["login"] != self.config["bot"]:
-            raise Refused(f"The comment came from {made['user']['login']}, and flow.json names {self.config['bot']} as the "
-                          "bot. Records of another account do not count. Correct flow.json.")
+        if made["user"]["login"] not in self.config["bots"]:
+            raise Refused(f"The comment came from {made['user']['login']}, and flow.json names {' and '.join(self.config['bots'])} "
+                          "as the bots. Records of another account do not count. Correct flow.json.")
         return made
 
     def label(self, ticket, stage, again=False, doing=False):
@@ -512,7 +512,8 @@ class Flow:
         login = found["user"]["login"]
         if not found["issue_url"].endswith(f"/issues/{ticket.number}"):
             raise Refused(f"Comment {comment} is not on #{ticket.number}.")
-        if found["user"]["type"] != "User":
+        # GitHub calls the account that posts the comments a user, as it does a person.
+        if found["user"]["type"] != "User" or login in self.config["bots"]:
             raise Refused(f"Comment {comment} is not from a person.")
         if "@" + self.config["mention"] not in found["body"]:
             raise Refused(f"Comment {comment} does not mention @{self.config['mention']}.")
