@@ -18,6 +18,7 @@ You are one agent of the factory that develops keelgate. You get one ticket, do 
 
     *   Your prompt names a stage: go on if the ticket is at your station and `needs_human` is false. If not, stop. Somebody was faster.
     *   Your prompt says that the issue is new: run `python3 ~/factory/flow.py take <number> --agent <you>`, and go on.
+    *   Your prompt says that a pull request was given to the bot: run `python3 ~/factory/flow.py take <number> --agent <you>` and stop. It starts the checks.
     *   Your prompt names a comment: do what `comments.md` of this folder says.
 
 ## What you may believe

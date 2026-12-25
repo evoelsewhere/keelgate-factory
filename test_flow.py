@@ -520,6 +520,50 @@ class FlowTest(unittest.TestCase):
         self.flow.take(1, "scoper")
         self.assertEqual(self.labels(1), ["doing:spec"])
 
+    def given_pull(self, **extra):
+        pull = {"head": {"sha": "a" * 40}, "base": {"ref": "main"}, **extra}
+        self.gh.issue(2, body="A small fix", pull=pull)
+        return self.gh.items[2]
+
+    def begin(self, why="Stop here"):
+        with self.assertRaisesRegex(Refused, why):
+            self.flow.take(2, "risk-reviewer")
+
+    def test_pull_request_given_to_the_bot_goes_through_every_check(self):
+        bot = [{"login": CONFIG["mention"]}]
+        for how in ("assignee", "reviewer"):
+            with self.subTest(how):
+                self.gh.comments.pop(2, None)
+                item = self.given_pull(**({"requested_reviewers": bot} if how == "reviewer" else {}))
+                item["assignees"] = bot if how == "assignee" else []
+                self.begin()
+                self.assertEqual(self.labels(2), ["stage:build-check"])
+                self.begin("at build-check already")
+                for agent in ("build-verifier", "risk-reviewer", "qa", "po"):
+                    self.judge(2, agent)
+                self.assertEqual(self.labels(2), ["stage:merge"])
+
+    def test_pull_request_that_nobody_gave_to_the_bot_starts_nothing(self):
+        self.given_pull(requested_reviewers=[{"login": "khuonghung"}])
+        self.begin("neither as assignee nor as reviewer")
+        self.assertEqual(self.labels(2), [])
+
+    def test_pull_request_is_left_alone_while_its_builder_works(self):
+        self.at_build()
+        self.gh.items[2]["assignees"] = [{"login": CONFIG["mention"]}]
+        self.begin("builder still works")
+
+    def test_failed_commit_is_not_checked_again_for_an_assignment(self):
+        self.given_pull()["assignees"] = [{"login": CONFIG["mention"]}]
+        self.begin()
+        self.judge(2, "build-verifier", "fail")
+        self.judge(2, "risk-reviewer")
+        self.gh.items[2]["labels"] = []
+        self.begin("already failed")
+        self.push(2, "b")
+        self.begin()
+        self.assertEqual(self.labels(2), ["stage:build-check"])
+
     def test_only_a_new_ticket_is_taken_without_a_comment(self):
         self.gh.issue(1, "stage:spec-check")
         with self.assertRaisesRegex(Refused, "not at triage"):
