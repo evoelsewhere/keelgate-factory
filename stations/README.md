@@ -66,10 +66,10 @@ It sets the type from the labels too, and changes nothing that a person set. Mil
 
 ## Pictures
 
-What a person sees is shown and not described. Take the picture with Playwright, and store it:
+What a person sees is shown and not described. Take the picture with Playwright, and upload it:
 
 ```bash
-python3 ~/factory/flow.py picture <number> shot.png --alt "The list without items, 375 pixels"
+python3 ~/factory/flow.py picture shot.png --alt "The list without items, 375 pixels"
 ```
 
-It prints the Markdown for your comment. Use invented data only: no name, address, key or token of a real person or system. If it prints `error:` twice, describe what the picture shows and say that it could not be stored.
+It prints the Markdown for your comment. Everyone can see an uploaded picture, and nobody can take it back. Use invented data only: no name, address, key or token of a real person or system. If it prints `error:` twice, describe what the picture shows and say that it could not be uploaded.

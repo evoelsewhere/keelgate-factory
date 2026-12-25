@@ -53,7 +53,7 @@ All agents write as one bot, so a record says which agent wrote it and does not 
 
 | File | Holds |
 | --- | --- |
-| [`flow.json`](flow.json) | the stages, their agents and limits, the label of a bug, the bots, the people to ask, the repository for pictures and the project |
+| [`flow.json`](flow.json) | the stages, their agents and limits, the label of a bug, the bots, the people to ask and the project |
 | [`flow.py`](flow.py) | the moves. `python3 flow.py --help` lists them |
 | [`stations/`](stations/README.md) | what each agent does |
 | [`keelgate/`](keelgate/agents.yaml) | the agents, their sandboxes and the triggers |
@@ -63,14 +63,14 @@ All agents write as one bot, so a record says which agent wrote it and does not 
 
 ## Pictures
 
-`builder` and `qa` show what they built and saw. GitHub's API takes no attachment for a comment, so `flow.py picture` commits a picture to the repository that `flow.json` names under `evidence`. It holds nothing else: the right to write there changes no code and no rule. A comment on a public pull request shows the pictures to everyone only when that repository is public too, so the agents use invented data. Without the repository the agents describe what they saw.
+`builder` and `qa` show what they built and saw. `flow.py picture` uploads a picture to GitHub as a person does by dropping it into a comment, and prints the Markdown for it. GitHub takes an upload only from a user account that can write to the repository, not from an App, so it goes out with the comment token of the bot. Everyone with the address sees a picture of a public repository, and an upload cannot be deleted, so the agents use invented data. When the upload fails, they describe what they saw.
 
 ## Turn it on
 
 Do the steps in this order. Until step 5 nothing starts by itself.
 
 1.  **Protect `main`, in both repositories.** In keelgate the right to push branches is also the right to merge. A merge here changes the agents and what they may do. Add a ruleset for `main` on GitHub: a pull request is required, with one approval, dismissed by new commits, from someone other than the last pusher, with the checks of CI, and without a bypass for the App.
-2.  **Give the GitHub App what it needs.** Repository permissions: contents, issues, pull requests and commit statuses to write, checks and actions to read. Organization permission: projects to write. Events: `issues`, `issue_comment` and `pull_request`. An App that the console made lacks the projects permission. Leave `workflows` out. Install it on both repositories, since the import and the agents read this one, and on the one for pictures.
+2.  **Give the GitHub App what it needs.** Repository permissions: contents, issues, pull requests and commit statuses to write, checks and actions to read. Organization permission: projects to write. Events: `issues`, `issue_comment` and `pull_request`. An App that the console made lacks the projects permission. Leave `workflows` out. Install it on both repositories, since the import and the agents read this one.
 3.  **Fill in `flow.json`:** `bots` are the accounts whose comments count as records: the user account that writes them, and the App's login with `[bot]` at the end, which writes them without a comment token. `mention` is the account that people name in a comment. GitHub does not suggest an App's name while you type, so it is a user account of its own. `factory-comment` in `keelgate/triggers.yaml` names it too, and lists in `senderRestriction.ids` everyone who may ask the bot. Add a person there when one joins. Do not use `roles` there: the bot's account is a member as well, and its own comments would start runs. When the comment token expires, comments fail and tickets stand still, so replace it before that day. `people` are the logins to ask.
 4.  **Make the labels,** with `gh` signed in as someone who may write to the repository:
 

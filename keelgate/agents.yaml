@@ -94,8 +94,6 @@ spec:
     # The project board belongs to the organization, so this right cannot be held to one repository.
     - connection:github-evoelsewhere:org_projects:write
     - connection:github-evoelsewhere:contents:keelgate-factory:read
-    # Pictures of what was built.
-    - connection:github-evoelsewhere:contents:keelgate-evidence:read
   budget: {limitUSD: 60, resetCadence: monthly, perRunLimitUSD: 10}
   maxConcurrentRuns: 2
 ---
@@ -125,9 +123,6 @@ spec:
     # The project board belongs to the organization, so this right cannot be held to one repository.
     - connection:github-evoelsewhere:org_projects:write
     - connection:github-evoelsewhere:contents:keelgate-factory:read
-    # Pictures of what was built.
-    - connection:github-evoelsewhere:contents:keelgate-evidence:read
-    - connection:github-evoelsewhere:contents:keelgate-evidence:write
   budget: {limitUSD: 300, resetCadence: monthly, perRunLimitUSD: 15}
   maxConcurrentRuns: 1
 ---
@@ -216,9 +211,6 @@ spec:
     # The project board belongs to the organization, so this right cannot be held to one repository.
     - connection:github-evoelsewhere:org_projects:write
     - connection:github-evoelsewhere:contents:keelgate-factory:read
-    # Pictures of what was built.
-    - connection:github-evoelsewhere:contents:keelgate-evidence:read
-    - connection:github-evoelsewhere:contents:keelgate-evidence:write
   budget: {limitUSD: 100, resetCadence: monthly, perRunLimitUSD: 10}
   maxConcurrentRuns: 1
 ---
