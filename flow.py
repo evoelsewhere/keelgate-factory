@@ -103,7 +103,7 @@ class Ticket:
             found = RECORD.search(comment["body"] or "")
             if not found:
                 continue
-            record = json.loads(found.group(1))
+            record = {**json.loads(found.group(1)), "at": comment["created_at"]}
             self.records.append(record)
             if record["t"] == "spec":
                 self.spec = {"id": comment["id"], "url": comment["html_url"], "body": comment["body"][:found.start()].strip()}
@@ -113,11 +113,14 @@ class Ticket:
         self.issue = int(closes.group(1)) if closes else None if pull else number
 
     @property
+    def stages(self):
+        return [name.split(":", 1)[1] for name in self.labels if is_stage(name)]
+
+    @property
     def stage(self):
-        stages = [name.split(":", 1)[1] for name in self.labels if is_stage(name)]
-        if len(stages) > 1:
-            raise Refused(f"#{self.number} has more than one stage label: {', '.join(stages)}. A person must remove one.")
-        return stages[0] if stages else None
+        if len(self.stages) > 1:
+            raise Refused(f"#{self.number} has more than one stage label: {', '.join(self.stages)}. A person must remove one.")
+        return self.stages[0] if self.stages else None
 
     @property
     def needs_human(self):
@@ -250,12 +253,13 @@ class Flow:
 
     def label(self, ticket, stage, again=False, doing=False):
         """Makes stage the ticket's only stage label, in one call. GitHub sends the event that starts the next agent
-        only when a label is new, so a second run of a stage takes the label off first. doing says that its agent works
-        already."""
+        only when a label is new, so a second run of a stage takes the label off first. The other label of the stage
+        stands in for it, which starts nobody and keeps the ticket in sight of the watcher if the second call fails.
+        doing says that its agent works already."""
         others = [name for name in ticket.labels if not is_stage(name) and name != HUMAN]
         new = (DOING if doing else PREFIX) + stage
-        if new in ticket.labels and again:
-            self.gh.call("PUT", f"{self.repo}/issues/{ticket.number}/labels", {"labels": others})
+        if new in ticket.labels and again and not doing:
+            self.gh.call("PUT", f"{self.repo}/issues/{ticket.number}/labels", {"labels": [*others, DOING + stage]})
         self.gh.call("PUT", f"{self.repo}/issues/{ticket.number}/labels", {"labels": [*others, new]})
         ticket.labels = [*others, new]
         agents = f" {'or' if self.stage(stage).get('one') else 'and'} ".join(self.stage(stage)["agents"])
@@ -265,7 +269,7 @@ class Flow:
     def ask_person(self, ticket, why):
         people = " ".join("@" + p for p in self.config["people"])
         self.comment(ticket, "needs a person", f"{why}\n\n{people} Reply with a comment that mentions the bot, "
-                             "and say what to do.", {"t": "human", "stage": ticket.stage, "rev": ticket.rev})
+                             "and say what to do.", {"t": "human", "stage": next(iter(ticket.stages), None), "rev": ticket.rev})
         self.gh.call("POST", f"{self.repo}/issues/{ticket.number}/labels", {"labels": [HUMAN]})
         self.say(f"#{ticket.number} waits for a person.")
 
@@ -389,13 +393,14 @@ class Flow:
                 raise Refused(f"#{number} is a bug, and a bug gets no spec. builder starts by itself now. Stop here.")
             self.label(ticket, stage, doing=True)
             return
-        by = self.asked(ticket, comment)
         stage = self.station_of(agent, ticket)
         agents = self.stage(stage)["agents"]
         alone = len(agents) == 1
-        self.comment(ticket, f"begins {stage}" if alone else f"starts {stage}",
-                     f"@{by} asked for it." + ("" if alone else f" {self.called(agents)} work on it now. Each posts its own result."),
-                     {"t": "sent", "stage": stage, "by": by, "comment": comment})
+        if not self.half_done(ticket, comment, stage):
+            by = self.asked(ticket, comment)
+            self.comment(ticket, f"begins {stage}" if alone else f"starts {stage}",
+                         f"@{by} asked for it." + ("" if alone else f" {self.called(agents)} work on it now. Each posts its own result."),
+                         {"t": "sent", "stage": stage, "by": by, "comment": comment})
         self.label(ticket, stage, again=True, doing=alone)
         if not alone:
             raise Refused(f"{stage} has more than one agent. Each one starts by itself now, you too. Stop here.")
@@ -571,6 +576,8 @@ class Flow:
     def send(self, number, stage, comment, text):
         """Carries out what a person asked: the ticket goes to a stage and starts with clean counts."""
         ticket = Ticket(self, number)
+        if self.half_done(ticket, comment, stage):
+            return self.label(ticket, stage, again=True)
         by = self.asked(ticket, comment)
         target = self.stage(stage)
         if stage == "merge":
@@ -582,6 +589,12 @@ class Flow:
                           f"#{number} is not one.")
         self.comment(ticket, f"sent to {stage}", f"@{by} asked for it.\n\n{text}", {"t": "sent", "stage": stage, "by": by, "comment": comment})
         self.label(ticket, stage, again=True)
+
+    def half_done(self, ticket, comment, stage):
+        """Whether the comment was recorded and GitHub failed before the ticket moved, so that a retry goes on there."""
+        last = ticket.records[-1] if ticket.records else {}
+        return (last.get("t") == "sent" and (last["comment"], last["stage"]) == (comment, stage)
+                and (ticket.stage != stage or ticket.needs_human))
 
     def approve(self, number, comment, text, instead=()):
         """Records a person's yes in place of the verdicts it accepts. The other agents of the stage still judge."""
@@ -646,18 +659,31 @@ class Flow:
         """Settles, restarts once or hands to a person every ticket that stands still."""
         self.who = "watcher"
         now = now or datetime.now(timezone.utc)
-        quiet = True
+        quiet, seen = True, set()
         for stage in self.config["stages"]:
             for prefix in (PREFIX, DOING):
                 for item in self.gh.pages(f"{self.repo}/issues?state=open&labels={prefix}{stage['name']}"):
-                    quiet = not self.look(item["number"], stage, now) and quiet
+                    if item["number"] in seen:
+                        continue
+                    seen.add(item["number"])
+                    # One broken ticket must not keep the others from their turn.
+                    try:
+                        quiet = not self.look(item["number"], stage, now) and quiet
+                    except (Refused, ApiError) as err:
+                        self.say(f"#{item['number']} was left as it is: {err}")
+                        quiet = False
         if quiet:
             self.say("Nothing stands still.")
 
     def look(self, number, stage, now):
         ticket = Ticket(self, number)
         name = stage["name"]
-        if ticket.stage != name or ticket.needs_human:
+        if ticket.needs_human:
+            return False
+        if len(ticket.stages) > 1:
+            self.ask_person(ticket, f"It has more than one stage label: {', '.join(ticket.stages)}. Remove all but one.")
+            return True
+        if ticket.stage != name:
             return False
         if name == "parts":
             return self.next_part(ticket)
@@ -669,6 +695,7 @@ class Flow:
             return True
         since = [e["created_at"] for e in self.gh.pages(f"{self.repo}/issues/{number}/events")
                  if e["event"] == "labeled" and e["label"]["name"] in (PREFIX + name, DOING + name)]
+        since += [r["at"] for r in ticket.records if r["t"] == "sent" and r["stage"] == name]
         minutes = (now - datetime.fromisoformat(max(since).replace("Z", "+00:00"))).total_seconds() / 60 if since else 0
         if minutes < stage["stuck_minutes"]:
             return False
@@ -686,7 +713,7 @@ class Flow:
         wanted = [(PREFIX + s["name"], "1D76DB" if s["agents"] else "0E8A16", f"Factory: {s['status']}")
                   for s in self.config["stages"]]
         wanted += [(DOING + s["name"], "FBCA04", f"Factory: {s['status']}, at work") for s in self.config["stages"]
-                   if len(s["agents"]) == 1]
+                   if s["agents"]]
         for name, color, description in [*wanted, (HUMAN, "D93F0B", "Factory: a person must answer")]:
             try:
                 self.gh.call("POST", f"{self.repo}/labels", {"name": name, "color": color, "description": description})
