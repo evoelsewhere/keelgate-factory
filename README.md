@@ -84,6 +84,15 @@ Do the steps in this order. Until step 5 nothing starts by itself.
 
 The sizes in `keelgate/environments.yaml` fit a host with 7.2 GiB for agents. A workshop run takes 5.6 GiB with its agent and its services, a desk run 1.5, so one of each fits. A run that finds no room waits in the queue, for a day if it must, and starts when a finished run gave its memory back. So tickets on such a host are worked on one after the other. On a larger one, raise `size`, let `risk-reviewer` use `factory-dev` too, and raise `maxConcurrentRuns`.
 
-## Show it on a project board
+## What people see beside an issue
 
-The labels are the state, and a board can show them. Create a project in the organization with a single select field `Status` and the options `Spec`, `Build`, `Check`, `Review`, `Ready to merge` and `Needs a person`. Set `project.number` in `flow.json` to its number. `flow.py` then adds each issue and moves it. If the board cannot be written, it prints a warning and the ticket goes on. Moving a card by hand moves nothing.
+| Field | Who fills it in |
+| --- | --- |
+| Type | the first agent, from the labels: `bug` is a Bug, `enhancement` a Feature, anything else a Task |
+| Priority, Effort | the first agent. `stations/README.md` says what the values mean. A value that a person set stays |
+| Status on the project board | `flow.py`, with each move: In progress until the build is handed on, In review until it is merged. The board moves a closed issue to Done itself |
+| Relationships | `flow.py`, when `scoper` splits an issue: the parts are its sub-issues, and each is blocked by the one before |
+| Development | GitHub, from `Closes #<issue>` in the pull request |
+| Assignees, Milestone, dates | a person. The parts of a split issue take over its milestone |
+
+`flow.json` holds the ids of the fields, and the number and the columns of the board. The labels stay the state: moving a card by hand moves nothing. If the board cannot be written, `flow.py` prints a warning and the ticket goes on. That is so until the GitHub App has the organization permission for projects.

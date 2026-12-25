@@ -46,6 +46,23 @@ Run `flow.py human <number> --file <file>` instead of a verdict when the right a
 
 Give the question, the options and your recommendation, so that one short reply settles it. Say what a yes does: at `spec` or `build` you go on with your recommendation, and at a check your finding is accepted and the ticket passes your check. If a yes would not settle it, ask for a choice by letter. Everything else you decide yourself and say so.
 
+## The fields of an issue
+
+People sort their work by the fields beside an issue. When `fields` of `status` has an empty one and you are `scoper` or `builder`, fill them in once you know the ticket, before you hand on:
+
+```bash
+python3 ~/factory/flow.py describe <issue> --priority Medium --effort Low
+```
+
+| | Priority | Effort |
+| --- | --- | --- |
+| Urgent | data is lost, a right is open to the wrong person, or nobody can work | |
+| High | something people use daily is broken, and there is no way around it | a migration, or more than one pull request |
+| Medium | it is broken and there is a way around it, or many would use it | several packages, or the backend and the console |
+| Low | anything else | one package, and a small diff |
+
+It sets the type from the labels too, and changes nothing that a person set. Milestones and dates are a person's. The project board and the links between parts and pull requests follow by themselves.
+
 ## Pictures
 
 What a person sees is shown and not described. Take the picture with Playwright, and store it:

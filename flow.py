@@ -82,6 +82,8 @@ class Ticket:
         self.kind = "pull" if item.get("pull_request") else "issue"
         pull = flow.gh.call("GET", f"{flow.repo}/pulls/{number}") if self.kind == "pull" else None
         self.author = item["user"]["login"]
+        self.type = (item.get("type") or {}).get("name")
+        self.milestone = (item.get("milestone") or {}).get("number")
         self.records, self.spec = [], None
         for comment in flow.gh.pages(f"{flow.repo}/issues/{number}/comments"):
             # Anyone can write a comment that looks like a record. Only a bot's count.
@@ -247,7 +249,6 @@ class Flow:
                              "and say what to do.", {"t": "human", "stage": ticket.stage, "rev": ticket.rev})
         self.gh.call("POST", f"{self.repo}/issues/{ticket.number}/labels", {"labels": [HUMAN]})
         self.say(f"#{ticket.number} waits for a person.")
-        self.project(ticket, self.config["human_status"])
 
     def project(self, ticket, status):
         """Shows the station on the project board. The labels are the state, so a board that cannot be written stops
@@ -266,6 +267,53 @@ class Flow:
             self.say(f"warning: the project has no option {status!r} in its field {project['field']!r}.")
         except (ApiError, KeyError, TypeError) as err:
             self.say(f"warning: the project was not updated: {err}")
+
+    # ── the fields of an issue ──────────────────────────────────────────────
+
+    def fields(self, number):
+        """The values people see beside the issue, by the names in flow.json. None is not set."""
+        names = {ident: name for name, ident in self.config["fields"].items()}
+        found = {names[v["issue_field_id"]]: (v.get("single_select_option") or {}).get("name")
+                 for v in self.gh.call("GET", f"{self.repo}/issues/{number}/issue-field-values")
+                 if v["issue_field_id"] in names}
+        return {name: found.get(name) for name in self.config["fields"]}
+
+    def fill(self, number, **values):
+        """Sets the fields that are empty. What a person set stays."""
+        now = self.fields(number)
+        new = [{"field_id": self.config["fields"][name], "value": value} for name, value in values.items()
+               if value and not now[name]]
+        if new:
+            self.gh.call("POST", f"{self.repo}/issues/{number}/issue-field-values", {"issue_field_values": new})
+
+    def describe(self, number, priority, effort):
+        """Fills in the type, the priority and the effort of an issue."""
+        ticket = Ticket(self, number)
+        if ticket.kind == "pull":
+            raise Refused(f"#{number} is a pull request. The fields are on its issue.")
+        if not ticket.type:
+            types = self.config["types"]
+            name = next((types[label] for label in ticket.labels if label in types), types[""])
+            self.gh.call("PATCH", f"{self.repo}/issues/{number}", {"type": name})
+        self.fill(number, Priority=priority, Effort=effort)
+        self.say(f"#{number}: {', '.join(f'{k} {v}' for k, v in self.fields(number).items())}.")
+
+    def relate(self, parent, parts):
+        """Shows the parts under their parent and in their order. They are found by their numbers too, so a failure here
+        stops nothing."""
+        try:
+            priority = self.fields(parent.number).get("Priority")
+            for i, part in enumerate(parts):
+                path = f"{self.repo}/issues/{part['number']}"
+                self.gh.call("POST", f"{self.repo}/issues/{parent.number}/sub_issues", {"sub_issue_id": part["id"]})
+                if i:
+                    self.gh.call("POST", f"{path}/dependencies/blocked_by", {"issue_id": parts[i - 1]["id"]})
+                same = {"type": parent.type, "milestone": parent.milestone}
+                if any(same.values()):
+                    self.gh.call("PATCH", path, {k: v for k, v in same.items() if v})
+                self.fill(part["number"], Priority=priority)
+        except ApiError as err:
+            self.say(f"warning: the parts were not linked: {err}")
 
     # ── moving ──────────────────────────────────────────────────────────────
 
@@ -299,6 +347,7 @@ class Flow:
             "number": number, "kind": ticket.kind, "url": ticket.url, "title": ticket.title, "open": ticket.open,
             "stage": ticket.stage, "needs_human": ticket.needs_human, "rev": ticket.rev, "issue": ticket.issue,
             "failed_revisions": len(ticket.failed_revisions()), "returns_allowed": self.config["returns"],
+            "fields": self.fields(ticket.issue) if ticket.issue else None,
             "bug": self.is_bug(ticket), "part_of": ticket.part_of, "parts": ticket.parts,
             "verdicts": {name: ticket.results(name) for name in self.checks(ticket.kind)},
         }
@@ -380,13 +429,14 @@ class Flow:
                 raise Refused("A part begins with its title as `# Title`, and its text follows.")
             drafts.append((title[2:].strip(), body.strip().replace(MARK, "<!- keelgate-flow ")))
         kinds = [name for name in ticket.labels if not is_stage(name) and name != HUMAN]
-        made = []
+        made, issues = [], []
         try:
             for title, body in drafts:
                 record = json.dumps({"t": "part", "of": number}, sort_keys=True)
                 issue = self.gh.call("POST", f"{self.repo}/issues", {
                     "title": title, "body": f"{body}\n\nPart of #{number}.\n\n{MARK}{record} -->", "labels": kinds})
                 made.append(issue["number"])
+                issues.append(issue)
             rows = "\n".join(f"{i}. #{n}" for i, n in enumerate(made, 1))
             self.comment(ticket, f"**Split into {len(made)} parts** (scoper)\n\n{text}\n\n{rows}\n\nThey are worked on "
                                  "in this order. Each begins when the one before it is closed.", {"t": "split", "parts": made})
@@ -395,6 +445,7 @@ class Flow:
                 # A second try would make the same issues again.
                 self.ask_person(ticket, f"GitHub failed while this was split. Made so far: {', '.join(f'#{n}' for n in made)}.")
             raise
+        self.relate(ticket, issues)
         self.label(ticket, "parts")
         self.next_part(Ticket(self, number))
 
@@ -620,6 +671,9 @@ def parser():
     cmd = add("take", "the agent that a trigger chose: begin with your station", text=False)
     cmd.add_argument("--agent", required=True)
     cmd.add_argument("--comment", type=int, help="the id of the person's comment that asks for it")
+    cmd = add("describe", "scoper and builder: fill in the type, priority and effort of an issue", text=False)
+    cmd.add_argument("--priority", required=True, choices=("Urgent", "High", "Medium", "Low"))
+    cmd.add_argument("--effort", required=True, choices=("High", "Medium", "Low"))
     add("needs-spec", "builder: a ticket without a spec is not small. Give it to scoper")
     cmd = add("split", "scoper: make an issue of each part and start the first")
     cmd.add_argument("--part", action="append", required=True, metavar="FILE",
@@ -657,6 +711,7 @@ def main(argv=None):
         match args.command:
             case "status": flow.status(args.number)
             case "take": flow.take(args.number, args.agent, args.comment)
+            case "describe": flow.describe(args.number, args.priority, args.effort)
             case "needs-spec": flow.needs_spec(args.number, text)
             case "split": flow.split(args.number, [Path(p).read_text("utf-8") for p in args.part], text)
             case "spec": flow.give_spec(args.number, text)

@@ -25,11 +25,13 @@ class FakeGitHub:
         self.items, self.comments, self.started, self.board = {}, {}, [], {}
         self.next, self.now, self.permission = 100, START, {"khuonghung": "admin", "stranger": "read", BOT: "write"}
         self.bot, self.files, self.fail_after = BOT, {}, 99
+        self.no_relations = False
 
     def issue(self, number, *labels, body="", pull=None):
         self.items[number] = {
             "id": number * 1000, "state": "open", "title": f"Ticket {number}", "body": body, "labels": list(labels),
-            "user": {"login": "khuonghung"}, "assignees": [],
+            "user": {"login": "khuonghung"}, "assignees": [], "type": None,
+            "milestone": None, "fields": {}, "under": None, "after": [],
             "html_url": f"https://github.com/x/{number}", "pull": pull, "events": [(self.now, name) for name in labels]}
 
     def say(self, number, login, body, kind="User"):
@@ -55,8 +57,29 @@ class FakeGitHub:
                 return next(c for cs in self.comments.values() for c in cs if c["id"] == int(ident))
             case "GET", ["issues", number]:
                 item = self.items[int(number)]
-                return {**{k: item[k] for k in ("id", "state", "title", "body", "html_url", "user", "assignees")},
+                return {**{k: item[k] for k in ("id", "state", "title", "body", "html_url", "user", "assignees", "type", "milestone")},
                         "labels": [{"name": n} for n in item["labels"]], "pull_request": {} if not item["pull"] else item["pull"]}
+            case "PATCH", ["issues", number]:
+                item = self.items[int(number)]
+                if "type" in body:
+                    item["type"] = {"name": body["type"]}
+                if "milestone" in body:
+                    item["milestone"] = {"number": body["milestone"]}
+                return {}
+            case "GET", ["issues", number, "issue-field-values"]:
+                return [{"issue_field_id": k, "single_select_option": {"name": v}}
+                        for k, v in self.items[int(number)]["fields"].items()]
+            case "POST", ["issues", number, "issue-field-values"]:
+                self.items[int(number)]["fields"].update({v["field_id"]: v["value"] for v in body["issue_field_values"]})
+                return []
+            case "POST", ["issues", number, "sub_issues"]:
+                if self.no_relations:
+                    raise ApiError(404, "Not Found")
+                self.items[body["sub_issue_id"] // 1000]["under"] = int(number)
+                return {}
+            case "POST", ["issues", number, "dependencies", "blocked_by"]:
+                self.items[int(number)]["after"].append(body["issue_id"] // 1000)
+                return {}
             case "GET", ["pulls", number]:
                 return copy.deepcopy(self.items[int(number)]["pull"])
             case "GET", ["issues", number, "comments"]:
@@ -71,7 +94,7 @@ class FakeGitHub:
                 number = max(self.items) + 1
                 self.issue(number, *body["labels"], body=body["body"])
                 self.items[number].update(title=body["title"], user={"login": self.bot})
-                return {"number": number}
+                return {"number": number, "id": number * 1000}
             case "POST", ["issues", number, "comments"]:
                 ident = self.say(int(number), self.bot, body["body"], "Bot" if self.bot.endswith("[bot]") else "User")
                 return next(c for c in self.comments[int(number)] if c["id"] == ident)
@@ -102,7 +125,7 @@ class FakeGitHub:
     def projects(self, method, parts, body):
         match method, parts:
             case "GET", ["fields"]:
-                names = {s["status"] for s in CONFIG["stages"]} | {CONFIG["human_status"]}
+                names = {"Backlog", "Ready", "In progress", "In review", "Done"}
                 return [{"id": 7, "name": "Status", "options": [{"id": n, "name": {"raw": n}} for n in names]}]
             case "POST", ["items"]:
                 return {"id": body["id"]}
@@ -624,6 +647,45 @@ class FlowTest(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "splits it there"):
             self.flow.send(1, "parts", self.gh.say(1, "khuonghung", f"{MENTION} split"), "Split it.")
 
+    # ── the fields of an issue ──────────────────────────────────────────────
+
+    def seen(self, number):
+        item = self.gh.items[number]
+        return (item["type"] or {}).get("name"), self.flow.fields(number)
+
+    def test_first_agent_fills_in_what_is_empty(self):
+        self.gh.issue(1, "bug")
+        self.flow.describe(1, "High", "Low")
+        self.assertEqual(self.seen(1), ("Bug", {"Priority": "High", "Effort": "Low"}))
+        self.flow.describe(1, "Low", "High")
+        self.assertEqual(self.seen(1), ("Bug", {"Priority": "High", "Effort": "Low"}), "what is set stays")
+        self.gh.issue(2, "documentation")
+        self.gh.items[2]["fields"] = {CONFIG["fields"]["Priority"]: "Urgent"}
+        self.flow.describe(2, "Low", "Medium")
+        self.assertEqual(self.seen(2), ("Task", {"Priority": "Urgent", "Effort": "Medium"}), "a person set the priority")
+
+    def test_fields_are_on_the_issue_and_not_on_its_pull_request(self):
+        self.at_build()
+        with self.assertRaisesRegex(Refused, "on its issue"):
+            self.flow.describe(2, "Low", "Low")
+
+    def test_parts_stand_under_their_parent_and_in_order(self):
+        self.gh.issue(1, "enhancement", "stage:spec")
+        self.gh.items[1]["milestone"] = {"number": 4}
+        self.flow.describe(1, "High", "High")
+        self.split()
+        parts = [self.gh.items[n] for n in (2, 3, 4)]
+        self.assertEqual([(p["under"], p["after"]) for p in parts], [(1, []), (1, [2]), (1, [3])])
+        self.assertEqual({(p["type"]["name"], p["milestone"]["number"]) for p in parts}, {("Feature", 4)})
+        self.assertEqual(self.flow.fields(3), {"Priority": "High", "Effort": None}, "each part has its own effort")
+
+    def test_split_goes_on_when_the_parts_cannot_be_linked(self):
+        self.gh.issue(1, "stage:spec")
+        self.gh.no_relations = True
+        self.split()
+        self.assertEqual(self.labels(1), ["stage:parts"])
+        self.assertTrue(any("not linked" in line for line in self.said))
+
     # ── pictures ────────────────────────────────────────────────────────────
 
     def test_picture_is_stored_once_and_shown(self):
@@ -648,9 +710,9 @@ class FlowTest(unittest.TestCase):
     def test_project_follows_the_issue(self):
         self.config["project"]["number"] = 4
         self.test_ticket_goes_from_spec_to_merge()
-        self.assertEqual(self.gh.board, {1000: "Ready to merge"})
+        self.assertEqual(self.gh.board, {1000: "In review"})
         self.flow.human(2, "Why?")
-        self.assertEqual(self.gh.board, {1000: "Needs a person"})
+        self.assertEqual(self.gh.board, {1000: "In review"}, "the label says that it waits for a person")
 
     def test_project_that_cannot_be_written_stops_nothing(self):
         self.config["project"].update(number=4, field="Stage")
