@@ -10,6 +10,17 @@
   "returns": 2,
   "restarts": 1,
   "parts": 5,
+  "causes": {
+    "false-claim": "something it says about the code or its result is not true",
+    "unclear": "it can be read in two ways, or nobody can check it",
+    "missing-case": "a refused, empty or failing case is missing",
+    "not-done": "a statement of Done when is not met",
+    "broke": "something that worked no longer does",
+    "harm": "a right, a credential or stored data is open to harm",
+    "beside": "it does what nobody asked for, or solves another problem",
+    "no-evidence": "a statement has no proof or picture"
+  },
+  "lessons": {"show": 6, "length": 500, "days": 180, "active": 40},
   "bug": "bug",
   "project": {"org": "evoelsewhere", "number": 1, "field": "Status"},
   "types": {"bug": "Bug", "enhancement": "Feature", "": "Task"},

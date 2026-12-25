@@ -23,4 +23,4 @@ Hand on with this table, and the pictures below it:
 | What I did | What I expected | What I saw |
 | --- | --- | --- |
 
-`python3 ~/factory/flow.py verdict <number> --agent qa --result pass|fail --rev <rev> --file verdict.md`
+`python3 ~/factory/flow.py verdict <number> --agent qa --result pass|fail --rev <rev> --file verdict.md`, and `--cause <cause>` for a fail

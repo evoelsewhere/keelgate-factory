@@ -17,4 +17,4 @@ Hand on with this table, one row for each statement of **Done when**. `po` decid
 | Done when | What I ran, and how I tried to break it | Result |
 | --- | --- | --- |
 
-`python3 ~/factory/flow.py verdict <number> --agent build-verifier --result pass|fail --rev <rev> --file verdict.md`
+`python3 ~/factory/flow.py verdict <number> --agent build-verifier --result pass|fail --rev <rev> --file verdict.md`, and `--cause <cause>` for a fail

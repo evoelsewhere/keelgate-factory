@@ -28,7 +28,7 @@ Where the next agent is certain, a label starts it. Where it is not, the trigger
 
 An agent that got the wrong ticket passes it on. `scoper` splits a large ticket into 2 to 5 issues. They are worked on one after the other, and the first ticket waits at `stage:parts`.
 
-A fail returns the ticket to `spec` or `build`, twice at most. The third fail, or a call that is not an agent's to make, sets `needs:human` and names a person. `watcher` looks for tickets that stand still, every hour from 8 to 22, starts them again once and then asks a person. It also starts the next part when the one before it is closed.
+A fail returns the ticket to `spec` or `build`, twice at most. The third fail, the same finding a second time, checks that contradict each other, or a call that is not an agent's to make, sets `needs:human` and names a person. `watcher` looks for tickets that stand still, every hour from 8 to 22, starts them again once and then asks a person. It also starts the next part when the one before it is closed.
 
 ## Use it
 
@@ -56,10 +56,21 @@ All agents write as one bot, so a record says which agent wrote it and does not 
 | [`flow.json`](flow.json) | the stages, their agents and limits, the label of a bug, the bots, the people to ask and the project |
 | [`flow.py`](flow.py) | the moves. `python3 flow.py --help` lists them |
 | [`stations/`](stations/README.md) | what each agent does |
+| [`lessons/`](lessons/README.md) | what earlier tickets taught. `lessons.py` gives each run the few that fit |
 | [`keelgate/`](keelgate/agents.yaml) | the agents, their sandboxes and the triggers |
 | [`keelgate.yml`](keelgate.yml) | what keelgate imports from here |
 
 `python3 -m unittest` runs the tests. They need PyYAML.
+
+## What the factory learns
+
+Every run starts without knowledge of the ones before it. Three things carry something over:
+
+*   **On one ticket:** `flow.py status` prints its `history`: each failed verdict with its cause, and what people decided. An agent that finds the same thing again says so with `--again`, and a person settles it at once.
+*   **From ticket to ticket:** the files in [`lessons/`](lessons/README.md). `status --as <agent>` adds the few that fit the agent and the files of the ticket. Agents read them and say which one helped or was wrong. A person merges each change.
+*   **For people:** `python3 flow.py retro` measures the tickets of the last 7 days: the minutes at each stage, the time a ticket waited for a person, the causes of fails, what people sent back or overruled, and what was merged before its checks had passed. It names what happened more than once. `retro 59` measures one ticket, and `--json` is for programs. Each record holds the commit of this repository that its run worked by, as `rules`, so the tickets before and after a change can be compared. It reads GitHub only, and no model runs.
+
+What a script, a test or a station rule can hold belongs there and not into a lesson.
 
 ## Pictures
 
