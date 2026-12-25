@@ -28,6 +28,8 @@ class FakeGitHub:
         self.next, self.now, self.permission = 100, START, {"khuonghung": "admin", "stranger": "read", BOT: "write"}
         self.bot, self.uploads, self.fail_after = BOT, [], 99
         self.no_relations = False
+        # The call that sets labels which fails, counted from here.
+        self.fail_labels = 0
 
     def issue(self, number, *labels, body="", pull=None):
         self.items[number] = {
@@ -40,6 +42,7 @@ class FakeGitHub:
         self.next += 1
         self.comments.setdefault(number, []).append({
             "id": self.next, "body": body, "user": {"login": login, "type": kind}, "html_url": f"https://c/{self.next}",
+            "created_at": self.now.isoformat().replace("+00:00", "Z"),
             "issue_url": f"https://api.github.com/repos/x/y/issues/{number}"})
         return self.next
 
@@ -107,6 +110,10 @@ class FakeGitHub:
             case "POST", ["issues", number, "labels"]:
                 return self.set(int(number), [*self.items[int(number)]["labels"], *body["labels"]])
             case "PUT", ["issues", number, "labels"]:
+                if self.fail_labels:
+                    self.fail_labels -= 1
+                    if not self.fail_labels:
+                        raise ApiError(502, "Bad gateway")
                 return self.set(int(number), body["labels"])
             case "GET", ["collaborators", login, "permission"]:
                 return {"permission": self.permission.get(login, "none")}
@@ -401,7 +408,7 @@ class FlowTest(unittest.TestCase):
         self.gh.issue(1, "stage:spec", "needs:human")
         comment = self.gh.say(1, "khuonghung", f"{MENTION} answer: yes")
         self.flow.send(1, "spec", comment, "Yes.")
-        self.assertEqual(self.gh.started, [(1, "stage:spec")])
+        self.assertEqual(self.gh.started, [(1, "doing:spec"), (1, "stage:spec")], "the first one starts nobody")
         self.assertEqual(self.labels(1), ["stage:spec"])
 
     def test_who_may_ask(self):
@@ -439,7 +446,7 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(self.gh.started, [])
         self.gh.now = START + timedelta(hours=2)
         self.flow.watch(self.gh.now)
-        self.assertEqual(self.gh.started, [(1, "stage:spec")])
+        self.assertEqual(self.gh.started, [(1, "doing:spec"), (1, "stage:spec")], "the first one starts nobody")
         self.flow.watch(START + timedelta(hours=4))
         self.assertIn("needs:human", self.labels(1))
         asked = len(self.gh.comments[1])
@@ -693,6 +700,63 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(self.labels(1), ["stage:triage"])
         with self.assertRaisesRegex(Refused, "splits it there"):
             self.flow.send(1, "parts", self.gh.say(1, "khuonghung", f"{MENTION} split"), "Split it.")
+
+    # ── a call that fails half way ──────────────────────────────────────────
+
+    def test_restart_that_fails_half_way_stays_in_sight(self):
+        self.gh.issue(1, "stage:spec")
+        self.gh.fail_labels = 2
+        self.flow.watch(START + timedelta(minutes=61))
+        self.assertEqual(self.labels(1), ["doing:spec"])
+        self.assertIn("Bad gateway", self.said[-1])
+        self.flow.watch(START + timedelta(minutes=200))
+        self.assertIn("needs:human", self.labels(1), "a second restart is a person's")
+
+    def test_send_that_failed_is_finished_by_a_retry(self):
+        for labels, fail in ((["stage:spec"], 2), (["stage:spec-check", "needs:human"], 1)):
+            with self.subTest(labels):
+                self.gh.comments.clear()
+                self.gh.issue(1, *labels)
+                comment = self.gh.say(1, "khuonghung", f"{MENTION} again")
+                self.gh.fail_labels = fail
+                with self.assertRaises(ApiError):
+                    self.flow.send(1, "spec", comment, "Again.")
+                self.assertTrue(self.labels(1))
+                if fail == 1:
+                    self.flow.send(1, "spec", comment, "Again.")
+                    self.assertEqual(self.labels(1), ["stage:spec"])
+                    with self.assertRaisesRegex(Refused, "carried out before"):
+                        self.flow.send(1, "spec", comment, "Again.")
+                self.assertEqual(sum("sent to spec" in c["body"] for c in self.gh.comments[1]), 1)
+
+    def test_take_that_failed_is_finished_by_a_retry(self):
+        self.gh.issue(1, "stage:spec-check", "needs:human")
+        comment = self.gh.say(1, "khuonghung", f"{MENTION} another spec")
+        self.gh.fail_labels = 1
+        with self.assertRaises(ApiError):
+            self.flow.take(1, "scoper", comment)
+        self.flow.take(1, "scoper", comment)
+        self.assertEqual(self.labels(1), ["doing:spec"])
+        with self.assertRaisesRegex(Refused, "carried out before"):
+            self.flow.take(1, "scoper", comment)
+
+    def test_work_that_a_comment_asked_for_again_counts_from_the_comment(self):
+        self.gh.issue(1, "doing:spec")
+        self.gh.now = START + timedelta(minutes=50)
+        self.flow.take(1, "scoper", self.gh.say(1, "khuonghung", f"{MENTION} without the cache"))
+        self.flow.watch(START + timedelta(minutes=70))
+        self.assertEqual(self.labels(1), ["doing:spec"])
+        self.flow.watch(START + timedelta(minutes=111))
+        self.assertEqual(self.labels(1), ["stage:spec"])
+
+    def test_broken_ticket_goes_to_a_person_and_the_others_have_their_turn(self):
+        self.gh.issue(1, "stage:spec", "stage:spec-check")
+        self.gh.issue(2, "stage:spec-review")
+        for _ in range(2):
+            self.flow.watch(START + timedelta(minutes=61))
+        self.assertIn("needs:human", self.labels(1))
+        self.assertEqual(sum("more than one stage label" in c["body"] for c in self.gh.comments[1]), 1)
+        self.assertEqual(sum("started spec-review again" in c["body"] for c in self.gh.comments[2]), 1)
 
     # ── who speaks ──────────────────────────────────────────────────────────
 
