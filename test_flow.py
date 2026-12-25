@@ -166,7 +166,7 @@ class FlowTest(unittest.TestCase):
 
     # ── bugs ────────────────────────────────────────────────────────────────
 
-    def test_bug_goes_from_triage_to_merge_with_one_check(self):
+    def test_bug_skips_the_spec_and_no_check_of_the_build(self):
         self.gh.issue(1, "bug", "stage:triage")
         self.flow.take(1, "builder")
         self.gh.issue(2, body="Fixes #1", pull={"head": {"sha": "a" * 40}, "base": {"ref": "main"}})
@@ -176,12 +176,9 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(self.labels(2), ["stage:build"])
         self.push(2, "b")
         self.flow.built(2, "Built.")
-        self.judge(2, "build-verifier")
-        self.assertEqual(self.labels(2), ["stage:build-check"], "both look at it")
-        self.judge(2, "risk-reviewer")
-        self.assertEqual(self.labels(2), ["stage:merge"])
-        self.flow.watch(START)
-        self.assertEqual(self.labels(2), ["stage:merge"], "the watcher does not ask for the checks it skipped")
+        for agent, stage in (("build-verifier", "build-check"), ("risk-reviewer", "qa"), ("qa", "review"), ("po", "merge")):
+            self.judge(2, agent)
+            self.assertEqual(self.labels(2), [f"stage:{stage}"])
 
     def test_bug_gets_no_spec(self):
         self.gh.issue(1, "bug", "stage:triage")

@@ -200,19 +200,18 @@ class Flow:
 
     def target(self, ticket):
         """The first check the present revision has not passed, or the stage after the last check."""
-        skips = self.config["bug"]["skips"] if self.is_bug(ticket) else []
         for name in self.checks(ticket.kind):
-            if name not in skips and not ticket.passed(name):
+            if not ticket.passed(name):
                 return name
         return self.names[self.index(self.checks(ticket.kind)[-1]) + 1]
 
     def is_bug(self, ticket):
-        """A bug takes the short way: no spec, and one check of the pull request. The label is on the issue."""
+        """A bug gets no spec and begins at build. The label is on the issue."""
         labels = ticket.labels
         if ticket.kind == "pull" and ticket.issue:
             item = self.gh.call("GET", f"{self.repo}/issues/{ticket.issue}")
             labels = [label["name"] for label in item["labels"]]
-        return self.config["bug"]["label"] in labels
+        return self.config["bug"] in labels
 
     # ── writing ─────────────────────────────────────────────────────────────
 
