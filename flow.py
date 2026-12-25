@@ -77,6 +77,8 @@ class Ticket:
         self.id, self.open, self.title, self.body = item["id"], item["state"] == "open", item["title"], item["body"] or ""
         self.url = item["html_url"]
         self.labels = [label["name"] for label in item["labels"]]
+        # GitHub lets only people with triage rights assign an issue, so the bot as an assignee is a person's order.
+        self.assigned = flow.config["mention"] in [user["login"] for user in item["assignees"]]
         self.kind = "pull" if item.get("pull_request") else "issue"
         pull = flow.gh.call("GET", f"{flow.repo}/pulls/{number}") if self.kind == "pull" else None
         self.author = item["user"]["login"]
@@ -198,10 +200,19 @@ class Flow:
 
     def target(self, ticket):
         """The first check the present revision has not passed, or the stage after the last check."""
+        skips = self.config["bug"]["skips"] if self.is_bug(ticket) else []
         for name in self.checks(ticket.kind):
-            if not ticket.passed(name):
+            if name not in skips and not ticket.passed(name):
                 return name
         return self.names[self.index(self.checks(ticket.kind)[-1]) + 1]
+
+    def is_bug(self, ticket):
+        """A bug takes the short way: no spec, and one check of the pull request. The label is on the issue."""
+        labels = ticket.labels
+        if ticket.kind == "pull" and ticket.issue:
+            item = self.gh.call("GET", f"{self.repo}/issues/{ticket.issue}")
+            labels = [label["name"] for label in item["labels"]]
+        return self.config["bug"]["label"] in labels
 
     # ── writing ─────────────────────────────────────────────────────────────
 
@@ -289,7 +300,7 @@ class Flow:
             "number": number, "kind": ticket.kind, "url": ticket.url, "title": ticket.title, "open": ticket.open,
             "stage": ticket.stage, "needs_human": ticket.needs_human, "rev": ticket.rev, "issue": ticket.issue,
             "failed_revisions": len(ticket.failed_revisions()), "returns_allowed": self.config["returns"],
-            "part_of": ticket.part_of, "parts": ticket.parts,
+            "bug": self.is_bug(ticket), "part_of": ticket.part_of, "parts": ticket.parts,
             "verdicts": {name: ticket.results(name) for name in self.checks(ticket.kind)},
         }
         spec = ticket.spec if ticket.kind == "issue" else Ticket(self, ticket.issue).spec if ticket.issue else None
@@ -302,7 +313,11 @@ class Flow:
         ticket = Ticket(self, number)
         if comment is None:
             self.new_for(ticket, agent)
-            self.label(ticket, self.station_of(agent, ticket), doing=True)
+            stage = self.station_of(agent, ticket)
+            if stage == "spec" and self.is_bug(ticket):
+                self.label(ticket, "build")
+                raise Refused(f"#{number} is a bug, and a bug gets no spec. builder starts by itself now. Stop here.")
+            self.label(ticket, stage, doing=True)
             return
         by = self.asked(ticket, comment)
         stage = self.station_of(agent, ticket)
@@ -322,21 +337,24 @@ class Flow:
             raise Refused(f"#{number} is closed.")
         if agent not in self.stage("triage")["agents"]:
             raise Refused(f"{agent} does not begin a ticket.")
-        if agent in self.stage("build")["agents"] and ticket.spec:
+        if agent in self.stage("build")["agents"] and ticket.spec and not self.is_bug(ticket):
             raise Refused(f"#{number} has a spec, and only its checks lead from there to build.")
         if ticket.stage == "triage":
             return
-        if ticket.stage or ticket.records or ticket.kind == "pull":
+        if ticket.stage or ticket.records and not ticket.assigned or ticket.kind == "pull":
             raise Refused(f"#{number} is at {ticket.stage}, not at triage.")
         if ticket.part_of:
             raise Refused(f"#{number} is a part of #{ticket.part_of}, and its turn has not come.")
-        if not self.may_write(ticket.author):
+        if not ticket.assigned and not self.may_write(ticket.author):
             raise Refused(f"@{ticket.author} opened #{number} and cannot write to the repository. A person who can must "
-                          f"set {PREFIX}triage.")
+                          f"assign it to {self.config['mention']}.")
 
     def needs_spec(self, number, why):
         """Builder found that a ticket that came to it without a spec is not small."""
         ticket = self.at(number, "build")
+        if self.is_bug(ticket):
+            raise Refused(f"#{number} is a bug, and a bug gets no spec. If nobody can know what is right, ask a person one "
+                          "question.")
         if ticket.kind != "issue" or ticket.spec:
             raise Refused(f"#{number} has a spec. If it is wrong, ask a person.")
         self.comment(ticket, f"**This needs a spec** (builder)\n\n{why}", {"t": "needs-spec"})

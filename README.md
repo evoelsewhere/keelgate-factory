@@ -22,7 +22,8 @@ The agents that develop [keelgate](https://github.com/evoelsewhere/keelgate), an
 
 Where the next agent is certain, a label starts it. Where it is not, the trigger asks a model. It reads the event and the descriptions in `keelgate/agents.yaml`, and chooses:
 
-*   **A new issue** goes to `scoper`, or to `builder` when it is small. That skips the spec and its checks, and nothing on the pull request. What touches rights, credentials, stored data, a public API, a price or a workflow is never small, and `builder` gives such a ticket back.
+*   **A bug** goes to `builder` at once. It gets no spec: a test that shows the bug comes first, then the fix. `build-verifier` and `risk-reviewer` check it at the same time, and a person merges. `qa` and `po` are left out. The label `bug` on the issue decides this, and `flow.py` holds everyone to it.
+*   **Another new issue** goes to `scoper`, or to `builder` when it is small. That skips the spec and its checks, and nothing on the pull request. What touches rights, credentials, stored data, a public API, a price or a workflow is never small, and `builder` gives such a ticket back.
 *   **A comment** that mentions the bot goes to the agent whose work it asks for, or to the run that does this work right now. When the model is not sure, `po` takes it.
 
 An agent that got the wrong ticket passes it on. `scoper` splits a large ticket into 2 to 5 issues. They are worked on one after the other, and the first ticket waits at `stage:parts`.
@@ -31,8 +32,8 @@ A fail returns the ticket to `spec` or `build`, twice at most. The third fail, o
 
 ## Use it
 
-*   **Begin:** put the label `stage:triage` on an issue of keelgate, or `stage:spec` to go to `scoper` without a choice. It takes triage rights there, so an issue of an outsider starts nothing.
-*   **Begin by itself:** turn on the trigger `factory-new`. Then each new issue of a member begins at once. Leave it off if you also file issues that nobody should work on yet.
+*   **Begin:** assign an issue of keelgate to `keelgate-bot`. The factory takes it from there to a pull request that is ready to merge, and asks you only when it must. It takes triage rights, so an issue of an outsider starts nothing until one of you assigns it. Assign it again to begin again after you stopped it. The label `stage:triage` does the same, and `stage:spec` goes to `scoper` without a choice.
+*   **Begin without anyone:** turn on the trigger `factory-new`. Then each new issue of a member begins at once. Leave it off if you also file issues that nobody should work on yet.
 *   **Answer or decide:** write a comment that mentions `@keelgate-bot`, such as "@keelgate-bot yes, go on" or "@keelgate-bot send it back, the list needs a search". "@keelgate-bot review this" on any pull request has it checked, also on one of your own. It takes requests from the people in `senderRestriction` of `factory-comment` in [`triggers.yaml`](keelgate/triggers.yaml) who can write to the repository.
 *   **Stop:** remove the stage label, and stop the run in keelgate.
 
@@ -50,7 +51,7 @@ All agents write as one bot, so a record says which agent wrote it and does not 
 
 | File | Holds |
 | --- | --- |
-| [`flow.json`](flow.json) | the stages, their agents and limits, the bots, the people to ask, the repository for pictures and the project |
+| [`flow.json`](flow.json) | the stages, their agents and limits, what a bug skips, the bots, the people to ask, the repository for pictures and the project |
 | [`flow.py`](flow.py) | the moves. `python3 flow.py --help` lists them |
 | [`stations/`](stations/README.md) | what each agent does |
 | [`keelgate/`](keelgate/agents.yaml) | the agents, their sandboxes and the triggers |

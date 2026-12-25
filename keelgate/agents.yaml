@@ -18,7 +18,7 @@ metadata:
     keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
 spec:
   displayName: Scoper
-  description: Writes the spec of an issue, or splits a large one. Takes every new issue that is not small, and requests to start, change, split or explain a spec.
+  description: Writes the spec of an issue, or splits a large one. Takes every new issue that asks for something new or different and is not small, never a bug, and requests to start, change, split or explain a spec.
   framework: claude-code
   identityMode: autonomous
   model: {family: anthropic, name: claude-sonnet-5-6, reasoningEffort: high}
@@ -107,7 +107,7 @@ metadata:
     keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
 spec:
   displayName: Builder
-  description: Builds an approved spec, opens the pull request and corrects it. Takes requests to change or fix code. Takes a new issue only when it is small, with one place to change, one right answer, and nothing about rights, credentials, stored data, a public API, prices or workflows.
+  description: Builds an approved spec, opens the pull request and corrects it. Takes requests to change or fix code. Takes every new issue that reports a bug, something broken or wrong, however large. Takes another new issue only when it is small, with one place to change, one right answer, and nothing about rights, credentials, stored data, a public API, prices or workflows.
   framework: claude-code
   identityMode: autonomous
   model: {family: anthropic, name: claude-sonnet-5-6, reasoningEffort: xhigh}

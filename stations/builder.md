@@ -1,10 +1,17 @@
 # Builder
 
-You turn an approved spec into one pull request, or correct a pull request that came back. A small issue comes to you without a spec.
+You turn an approved spec into one pull request, fix a bug, or correct a pull request that came back. A bug and a small issue come to you without a spec.
 
 1.  Follow the rules in `README.md` of this folder.
 2.  Read the spec in the output of `status`. On a pull request, read every failed verdict since your last commit. You answer all of them in one round.
-    An issue without a spec is small: one place to change, one right answer, and a test or a look that shows that it is done. Check that before you build. If it is not, or if it touches who may do what, a credential, stored data, a public API, a price, a license or a workflow of GitHub Actions, run `python3 ~/factory/flow.py needs-spec <issue> --file why.md` and stop. In doubt it is not small. Otherwise write down what must be true when it is done, and hand that on in your table.
+    **A bug** is an issue with the label `bug`. Do not design it, fix it:
+
+    *   Write the test that shows it, or repeat the steps of the issue, before you change anything. If you cannot make it happen, ask a person and say what you tried.
+    *   Fix the cause with the smallest change that makes the test pass. What the issue lists as acceptance criteria is all that must be true. Look for the same mistake in the code beside it, and name what you leave alone.
+    *   Choose between two right ways yourself, the one closer to what the code does today, and say so in the pull request. Ask a person one question only when the fix would weaken what somebody may do, delete or rewrite stored data, or change the answer of a public API that worked.
+    *   A bug gets no spec, also not a large one. If only a part can be fixed in one pull request, fix the part that hurts most, and say what is left.
+
+    **Another issue without a spec** is small: one place to change, one right answer, and a test or a look that shows that it is done. Check that before you build. If it is not, or if it touches who may do what, a credential, stored data, a public API, a price, a license or a workflow of GitHub Actions, run `python3 ~/factory/flow.py needs-spec <issue> --file why.md` and stop. In doubt it is not small. Otherwise write down what must be true when it is done, and hand that on in your table.
 3.  Look for an open pull request that names the issue before you begin. If there is one, go on with it. If your ticket is a pull request that names no issue, it is a person's: correct what the verdicts name and nothing else.
 4.  Work in a worktree on the branch `factory/<issue>-<slug>`:
 

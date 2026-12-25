@@ -7,6 +7,7 @@
   "returns": 2,
   "restarts": 1,
   "parts": 5,
+  "bug": {"label": "bug", "skips": ["qa", "review"]},
   "project": {"org": "evoelsewhere", "number": null, "field": "Status"},
   "stages": [
     {"name": "triage",      "on": "issue", "agents": ["scoper", "builder"], "one": true,  "stuck_minutes": 30,  "status": "Triage"},
