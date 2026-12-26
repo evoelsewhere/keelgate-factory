@@ -27,6 +27,11 @@ class DeclaredTest(unittest.TestCase):
         self.assertEqual({name: called.split(" ", 1)[1] for name, called in FLOW["agents"].items()},
                          {name: spec["displayName"] for name, spec in AGENTS.items()})
 
+    def test_each_agent_has_the_harness_of_its_model(self):
+        for name, spec in AGENTS.items():
+            harness = {"anthropic": "claude-code", "openai": "codex"}.get(spec["model"]["family"], "evo")
+            self.assertEqual(spec["framework"], harness, name)
+
     def test_each_stage_starts_its_agents(self):
         started = {(t["match"]["label.name"][0], t["eventType"], agent)
                    for t in TRIGGERS.values() if "label.name" in t.get("match", {}) for agent in agents_of(t)}

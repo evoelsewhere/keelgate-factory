@@ -20,7 +20,7 @@ spec:
     assignee.login: [keelgate-bot]
     repository.full_name: [evoelsewhere/keelgate]
   routing:
-    model: {family: anthropic, name: claude-sonnet-5-6}
+    model: {family: xiaomi, name: mimo-v2-6-flash}
     router: chat
     candidates: [scoper, builder]
     fallback: scoper
@@ -85,7 +85,7 @@ spec:
   senderRestriction:
     roles: [OWNER, MEMBER, COLLABORATOR]
   routing:
-    model: {family: anthropic, name: claude-sonnet-5-6}
+    model: {family: xiaomi, name: mimo-v2-6-flash}
     router: chat
     candidates: [scoper, builder]
     fallback: scoper
@@ -113,7 +113,7 @@ spec:
     label.name: ["stage:triage"]
     repository.full_name: [evoelsewhere/keelgate]
   routing:
-    model: {family: anthropic, name: claude-sonnet-5-6}
+    model: {family: xiaomi, name: mimo-v2-6-flash}
     router: chat
     candidates: [scoper, builder]
     fallback: scoper
@@ -298,7 +298,7 @@ spec:
   senderRestriction:
     ids: [khuonghung, manhnguyen24-dev, HungTabe, Phamlong7, ThanhNhan03]
   routing:
-    model: {family: anthropic, name: claude-sonnet-5-6}
+    model: {family: xiaomi, name: mimo-v2-6-flash}
     router: chat
     candidates: [scoper, spec-verifier, po, builder, build-verifier, risk-reviewer, qa]
     fallback: po
