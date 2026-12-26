@@ -7,7 +7,8 @@
 # Before the first apply, set `model` to virtual models that exist and `budget` to what you want to spend.
 # A model runs on the harness of its provider: Claude Code for Anthropic, Codex for OpenAI and Evo Harness for every other.
 # So a change of `model` to another provider changes `framework` too. Here the watcher has the small model, and so have the
-# triggers that choose an agent; the others have the large one. keelgate knows no levels of effort for MiMo, so none is set.
+# triggers that choose an agent; the others have the large one. MiMo thinks the same at every effort but none, so none
+# is set here, which leaves it thinking.
 # A right to write does not include the right to read, so an agent that writes names both.
 # GitHub takes a comment or a label on a pull request only with pulls:write. issues:write covers issues alone. So each agent
 # that acts on a pull request has both. pulls:write does not merge: that takes contents:write.
