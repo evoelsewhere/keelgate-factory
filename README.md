@@ -58,7 +58,7 @@ All agents write as one bot, so a record says which agent wrote it and does not 
 | [`flow.py`](flow.py) | the moves. `python3 flow.py --help` lists them |
 | [`stations/`](stations/README.md) | what each agent does |
 | [`keelgate/`](keelgate/agents.yaml) | the agents, their sandboxes and the triggers |
-| [`keelgate.yml`](keelgate.yml) | what keelgate imports from here |
+| [`keelgate.yml`](keelgate.yml) | what keelgate imports from here, and `flow`, the picture of the stages in the console. Change it with `flow.json` |
 
 `python3 -m unittest` runs the tests. They need PyYAML.
 
@@ -78,7 +78,7 @@ Do the steps in this order. Until step 5 nothing starts by itself.
     ```bash
     python3 flow.py labels
     ```
-5.  **Import the agents.** In `keelgate/agents.yaml`, set `model` to virtual models that your keelgate has, and the budgets to what you want to spend. Then, in the console, open **Agents**, choose **Import from repository** and pick this repository. It reads [`keelgate.yml`](keelgate.yml), shows what would change and imports it. The triggers use the GitHub integration of the console with the name `github-evoelsewhere`. New triggers are turned off: turn them on under **Triggers**.
+5.  **Import the agents.** In `keelgate/agents.yaml`, set `model` to virtual models that your keelgate has, and the budgets to what you want to spend. Then, in the console, open **Factories**, choose **Import factory** and pick this repository. It reads [`keelgate.yml`](keelgate.yml), shows what would change and imports it. The triggers use the GitHub integration of the console with the name `github-evoelsewhere`. New triggers are turned off: turn them on under **Triggers**.
 
     With **Sync automatically**, a merge into the default branch changes the agents within about a minute, up to the rights of the person who turned it on. So do step 1 first.
 
