@@ -19,4 +19,4 @@ A person can approve a spec in your place. If the spec changes what keelgate is,
 
 Write the comment for the person who merges: what changes for users, what to look at, and what happens on deployment. A merge does not deploy: a person starts that.
 
-Hand on: `python3 ~/factory/flow.py verdict <number> --agent po --result pass|fail --rev <rev> --file verdict.md`
+Hand on: `python3 ~/factory/flow.py verdict <number> --agent po --result pass|fail --rev <rev> --file verdict.md`, and `--cause <cause>` for a fail

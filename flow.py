@@ -7,6 +7,7 @@ pull request. See README.md in this folder.
 """
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -15,6 +16,9 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlencode
+
+import lessons
+import retro
 
 PREFIX = "stage:"
 # The label of a stage whose agent works already, because a person's comment or the triage started it. No trigger listens
@@ -28,6 +32,15 @@ MAX_COMMENT = 60000
 PICTURES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 # GitHub takes no larger one.
 MAX_PICTURE = 10 * 1024 * 1024
+
+
+@functools.cache
+def rules_version():
+    """The commit of this repository that the run works by: its rules, its lessons and the models in agents.yaml. Without
+    it nobody could say later whether a change of the rules helped."""
+    done = subprocess.run(["git", "-C", str(Path(__file__).parent), "rev-parse", "--short=12", "HEAD"],
+                          capture_output=True, text=True, encoding="utf-8")
+    return done.stdout.strip() or None
 
 
 def is_stage(label):
@@ -84,10 +97,11 @@ class Ticket:
         self.flow, self.number = flow, number
         item = flow.gh.call("GET", f"{flow.repo}/issues/{number}")
         self.id, self.open, self.title, self.body = item["id"], item["state"] == "open", item["title"], item["body"] or ""
-        self.url = item["html_url"]
+        self.url, self.closed = item["html_url"], item.get("closed_at")
         self.labels = [label["name"] for label in item["labels"]]
         self.kind = "pull" if item.get("pull_request") else "issue"
         pull = flow.gh.call("GET", f"{flow.repo}/pulls/{number}") if self.kind == "pull" else None
+        self.merged = bool(pull and pull.get("merged_at"))
         self.author = item["user"]["login"]
         # GitHub lets only people with triage rights assign a ticket, so the bot beside it is a person's order. A pull
         # request can name it as the reviewer too.
@@ -105,7 +119,7 @@ class Ticket:
             found = RECORD.search(comment["body"] or "")
             if not found:
                 continue
-            record = {**json.loads(found.group(1)), "at": comment["created_at"]}
+            record = {**json.loads(found.group(1)), "at": comment["created_at"], "url": comment["html_url"]}
             self.records.append(record)
             if record["t"] == "spec":
                 self.spec = {"id": comment["id"], "url": comment["html_url"], "body": comment["body"][:found.start()].strip()}
@@ -168,6 +182,31 @@ class Ticket:
             elif record["t"] == "verdict" and record["result"] == "fail":
                 revs.add(record["rev"])
         return revs
+
+    def repeated(self, stage):
+        """The agents whose fail of the present revision names a finding that an earlier revision failed for."""
+        results = self.results(stage)
+        return [v["agent"] for v in self.verdicts(stage)
+                if v["rev"] == self.rev and v.get("again") and results[v["agent"]] == "fail"]
+
+    def history(self):
+        """What failed on the ticket and what people decided, oldest first. A run knows nothing of the runs before it,
+        so without this it asks a settled question again."""
+        out = []
+        for r in self.records:
+            match r["t"]:
+                case "verdict" if r["agent"] == "person":
+                    what = {"what": "a person approved", "by": r["by"], "for": r["for"]}
+                case "verdict" if r["result"] == "fail":
+                    what = {"what": "failed", "by": r["agent"], "cause": r.get("cause"), "again": r.get("again", False)}
+                case "sent":
+                    what = {"what": "a person sent it here", "by": r["by"]}
+                case "human":
+                    what = {"what": "a person was asked"}
+                case _:
+                    continue
+            out.append({**what, "stage": r["stage"], "at": r["at"], "url": r["url"]})
+        return out
 
     def restarts(self, stage):
         count = 0
@@ -258,6 +297,8 @@ class Flow:
         text = text.replace(MARK, "<!- keelgate-flow ")
         if len(text) > MAX_COMMENT:
             raise Refused(f"The text has {len(text)} characters. A comment holds {MAX_COMMENT}. Shorten it.")
+        if record and rules_version():
+            record = {**record, "rules": rules_version()}
         body = f"{text}\n\n{MARK}{json.dumps(record, sort_keys=True)} -->" if record else text
         made = self.gh.call("POST", f"{self.repo}/issues/{ticket.number}/comments", {"body": body})
         if made["user"]["login"] not in self.config["bots"]:
@@ -370,6 +411,10 @@ class Flow:
             # A person asked for checks of a pull request that is no ticket. Its branch is theirs.
             self.ask_person(ticket, f"{stage} found something, and this pull request belongs to no issue. Correct it, or "
                                     "tell the bot to have it corrected.")
+        elif ticket.repeated(stage):
+            self.ask_person(ticket, f"{self.called(ticket.repeated(stage))} found the same thing again after a correction, "
+                                    "or fails what an earlier check asked for. Another round will not settle it. Say who is right, "
+                                    "or what to do instead.")
         elif len(ticket.failed_revisions()) > self.config["returns"]:
             self.ask_person(ticket, f"It failed {len(ticket.failed_revisions())} times, last at {stage}.")
         else:
@@ -396,7 +441,32 @@ class Flow:
 
     # ── commands ────────────────────────────────────────────────────────────
 
-    def status(self, number):
+    def touched(self, ticket):
+        """The files of a pull request. An issue has none yet, so the paths that its text names stand for them."""
+        if ticket.kind == "pull":
+            return [item["filename"] for item in self.gh.pages(f"{self.repo}/pulls/{ticket.number}/files")]
+        return re.findall(r"[\w.()\[\]-]+(?:/[\w.()\[\]-]+)+", ticket.body + "\n" + (ticket.spec["body"] if ticket.spec else ""))
+
+    def lessons(self, agent, touched, today=None):
+        """The few lessons that fit, for the prompt of a run."""
+        self.known(agent)
+        today = today or datetime.now(timezone.utc).date()
+        found, more = lessons.pick(lessons.load(), agent, touched, today, self.config["lessons"]["show"])
+        return {"lessons": [lessons.shown(lesson) for lesson in found], "more_lessons": more}
+
+    def known(self, agent):
+        if agent not in self.config["agents"]:
+            raise Refused(f"{agent} is no agent of the factory. Its agents are {', '.join(self.config['agents'])}.")
+
+    def noted(self, used, wrong):
+        """What an agent says about the lessons it got, for its record. This is how a bad lesson is found."""
+        there = {lesson.id for lesson in lessons.load()}
+        for name in [*used, *wrong]:
+            if name not in there:
+                raise Refused(f"There is no lesson {name}. status and lessons print the ids.")
+        return {key: sorted(set(names)) for key, names in (("used", used), ("wrong", wrong)) if names}
+
+    def status(self, number, agent=None):
         ticket = Ticket(self, number)
         out = {
             "number": number, "kind": ticket.kind, "url": ticket.url, "title": ticket.title, "open": ticket.open,
@@ -406,8 +476,11 @@ class Flow:
             "bug": self.is_bug(ticket), "part_of": ticket.part_of, "parts": ticket.parts,
             "verdicts": {name: ticket.results(name) for name in self.checks(ticket.kind)},
         }
-        spec = ticket.spec if ticket.kind == "issue" else Ticket(self, ticket.issue).spec if ticket.issue else None
-        out["spec"] = spec
+        issue = ticket if ticket.kind == "issue" else Ticket(self, ticket.issue) if ticket.issue else None
+        out["history"] = [*(issue.history() if issue and issue is not ticket else []), *ticket.history()]
+        if agent:
+            out |= self.lessons(agent, self.touched(ticket))
+        out["spec"] = issue.spec if issue else None
         self.say(json.dumps(out, indent=2, ensure_ascii=False))
 
     def take(self, number, agent, comment=None):
@@ -552,14 +625,14 @@ class Flow:
         self.ask_person(parent, "All its parts are closed. Close it, or say what is missing.")
         return True
 
-    def give_spec(self, number, text):
+    def give_spec(self, number, text, used=(), wrong=()):
         self.who = "scoper"
         ticket = self.at(number, "spec")
-        self.comment(ticket, "spec", text, {"t": "spec"})
+        self.comment(ticket, "spec", text, {"t": "spec", **self.noted(used, wrong)})
         ticket = Ticket(self, number)
         self.label(ticket, self.target(ticket))
 
-    def built(self, number, text):
+    def built(self, number, text, used=(), wrong=()):
         self.who = "builder"
         ticket = Ticket(self, number)
         if ticket.kind != "pull" or not ticket.open:
@@ -573,14 +646,20 @@ class Flow:
             raise Refused(f"#{number} is at {ticket.stage} and #{issue.number} at {issue.stage}. Neither is at build.")
         if any("fail" in ticket.results(name).values() for name in self.checks("pull")):
             raise Refused(f"The commit {ticket.rev} already failed. Push the correction first.")
-        self.comment(ticket, "built", text, {"t": "built", "rev": ticket.rev})
+        self.comment(ticket, "built", text, {"t": "built", "rev": ticket.rev, **self.noted(used, wrong)})
         self.label(ticket, self.target(ticket))
         if issue and issue.stage:
             # The pull request carries the ticket from here.
             self.unstage(issue)
 
-    def verdict(self, number, agent, result, rev, text):
+    def verdict(self, number, agent, result, rev, text, cause=None, again=False, used=(), wrong=()):
         self.who = agent
+        causes = self.config["causes"]
+        if result == "fail" and cause not in causes:
+            raise Refused("A fail names the cause of its worst finding with --cause: "
+                          + "; ".join(f"{name} ({about})" for name, about in causes.items()) + ".")
+        if result == "pass" and (cause or again):
+            raise Refused("A pass has no cause, and nothing of it is found again.")
         ticket = Ticket(self, number)
         stage = ticket.stage
         if stage not in self.checks(ticket.kind) or agent not in self.stage(stage)["agents"]:
@@ -592,9 +671,13 @@ class Flow:
                 self.label(ticket, target, again=target == stage)
             raise Refused("Your verdict was not recorded. The new revision gets its own run.")
         if agent not in ticket.results(stage):
+            if again and not any(v["agent"] == agent and v["result"] == "fail" for v in ticket.verdicts(stage)):
+                raise Refused(f"You failed nothing at {stage} before this revision, so nothing is found again. Leave --again out.")
             title = "passed" if result == "pass" else "did not pass"
-            self.comment(ticket, f"{stage} {title}", f"{text}\n\n<sub>Judged `{rev[:12]}`.</sub>",
-                         {"t": "verdict", "stage": stage, "agent": agent, "result": result, "rev": rev})
+            record = {"t": "verdict", "stage": stage, "agent": agent, "result": result, "rev": rev, **self.noted(used, wrong)}
+            if cause:
+                record |= {"cause": cause, "again": again}
+            self.comment(ticket, f"{stage} {title}", f"{text}\n\n<sub>Judged `{rev[:12]}`.</sub>", record)
         self.settle(number, stage)
 
     def note(self, number, text):
@@ -743,6 +826,40 @@ class Flow:
         self.label(ticket, name, again=True)
         return True
 
+    def retro(self, numbers=(), days=7, as_json=False, now=None):
+        """Measures tickets: those named, or all that the factory wrote on in the last days."""
+        now = now or datetime.now(timezone.utc)
+        if not numbers:
+            found = self.gh.pages(f"{self.repo}/issues/comments?since={retro.since(now, days)}")
+            numbers = {int(c["issue_url"].rsplit("/", 1)[1]) for c in found
+                       if c["user"]["login"] in self.config["bots"] and RECORD.search(c["body"] or "")}
+        # A pull request carries on the ticket of its issue, so the two are one row.
+        tickets, pulls = {}, {}
+        for number in sorted(numbers):
+            ticket = Ticket(self, number)
+            tickets[ticket.issue or number] = ticket
+            if ticket.kind == "pull":
+                pulls.setdefault(ticket.issue or number, []).append(ticket)
+        rows = [self.measured(key, tickets[key], pulls.get(key, []), now) for key in sorted(tickets)]
+        used = {}
+        for name in sorted(name for row in rows for name in row["used"]):
+            used[name] = used.get(name, 0) + 1
+        result = {"tickets": rows, "patterns": retro.patterns(rows), "lessons_used": used}
+        self.say(json.dumps(result, indent=2) if as_json else retro.table(result))
+
+    def measured(self, number, last, pulls, now):
+        parts = pulls if last.number == number and last.kind == "pull" else [
+            last if last.number == number else Ticket(self, number), *pulls]
+        events = [e for part in parts for e in self.gh.pages(f"{self.repo}/issues/{part.number}/events")]
+        end = max((retro.when(part.closed) for part in parts), default=now) if not any(part.open for part in parts) else now
+        unattended = {s["name"] for s in self.config["stages"] if not s["agents"]}
+        time = retro.minutes(events, end, lambda name: name.split(":", 1)[1] if is_stage(name) else None, HUMAN, unattended)
+        return {"ticket": number, "pull": pulls[-1].number if pulls else None,
+                "end": "merged" if any(part.merged for part in pulls) else "open" if any(part.open for part in parts) else "closed",
+                "not_passed": [name for name in self.checks("pull") if not pulls[-1].passed(name)]
+                              if pulls and pulls[-1].merged else [],
+                "minutes": time, **retro.measure(sorted((r for part in parts for r in part.records), key=lambda r: r["at"]))}
+
     def labels(self):
         wanted = [(PREFIX + s["name"], "1D76DB" if s["agents"] else "0E8A16", f"Factory: {s['status']}")
                   for s in self.config["stages"]]
@@ -778,7 +895,11 @@ def parser():
             cmd.add_argument("--file", required=True, help="a Markdown file with the text of the comment")
         return cmd
 
-    add("status", "print the ticket, its spec and its verdicts as JSON", text=False)
+    cmd = add("status", "print the ticket, its history, its spec and its verdicts as JSON", text=False)
+    cmd.add_argument("--as", dest="agent", metavar="AGENT", help="your own name. It adds the lessons that fit you and the ticket")
+    cmd = add("lessons", "print the lessons for an agent and the paths it works on", number=False, text=False)
+    cmd.add_argument("--as", dest="agent", required=True, metavar="AGENT")
+    cmd.add_argument("--path", action="append", default=[], help="a file or a folder of the work. Repeat it")
     cmd = add("take", "the agent that a trigger chose: begin with your station, or start the checks of a pull request", text=False)
     cmd.add_argument("--agent", required=True)
     cmd.add_argument("--comment", type=int, help="the id of the person's comment that asks for it")
@@ -789,12 +910,19 @@ def parser():
     cmd = add("split", "scoper: make an issue of each part and start the first")
     cmd.add_argument("--part", action="append", required=True, metavar="FILE",
                      help="a Markdown file with `# Title` in its first line. Repeat it for each part, in the order of work")
-    add("spec", "scoper: post the spec and send it to its check")
-    add("built", "builder: hand over the pull request")
+    noting = [add("spec", "scoper: post the spec and send it to its check"), add("built", "builder: hand over the pull request")]
     cmd = add("verdict", "a checking agent: post a verdict")
+    noting.append(cmd)
     cmd.add_argument("--agent", required=True)
     cmd.add_argument("--result", required=True, choices=("pass", "fail"))
     cmd.add_argument("--rev", required=True, help="the rev that status printed when you began")
+    cmd.add_argument("--cause", help="for a fail: the kind of its worst finding, from `causes` in flow.json")
+    cmd.add_argument("--again", action="store_true",
+                     help="for a fail: you failed an earlier revision for the same finding, or your station asked for what you fail "
+                          "now. It goes to a person at once")
+    for cmd in noting:
+        cmd.add_argument("--used", action="append", default=[], metavar="LESSON", help="a lesson that changed what you did")
+        cmd.add_argument("--wrong", action="append", default=[], metavar="LESSON", help="a lesson that is not true any more")
     signed = [add("comment", "any agent: post an answer that moves nothing"), add("human", "any agent: stop and ask a person")]
     cmd = add("send", "any agent: send the ticket to the stage that a person asks for")
     signed.append(cmd)
@@ -811,6 +939,10 @@ def parser():
     cmd.add_argument("picture", help="a PNG, JPEG, GIF or WebP")
     cmd.add_argument("--alt", required=True, help="what it shows, in a few words")
     add("watch", "watcher: move, restart or hand over what stands still", number=False, text=False)
+    cmd = add("retro", "measure tickets from their records: time, fails and what people corrected", number=False, text=False)
+    cmd.add_argument("numbers", nargs="*", type=int, help="pull requests, each with its issue, or issues that have none. Without one, all of the last days")
+    cmd.add_argument("--days", type=int, default=7)
+    cmd.add_argument("--json", action="store_true", dest="as_json")
     add("labels", "make the labels in the repository", number=False, text=False)
     return top
 
@@ -824,23 +956,26 @@ def main(argv=None):
         if getattr(args, "file", None) and not text:
             raise Refused(f"{args.file} is empty.")
         flow.who = getattr(args, "who", None)
-        if flow.who and flow.who not in config["agents"]:
-            raise Refused(f"{flow.who} is no agent of the factory. Its agents are {', '.join(config['agents'])}.")
+        if flow.who:
+            flow.known(flow.who)
         match args.command:
-            case "status": flow.status(args.number)
+            case "status": flow.status(args.number, args.agent)
+            case "lessons": print(json.dumps(flow.lessons(args.agent, args.path), indent=2, ensure_ascii=False))
             case "take": flow.take(args.number, args.agent, args.comment)
             case "describe": flow.describe(args.number, args.priority, args.effort)
             case "needs-spec": flow.needs_spec(args.number, text)
             case "split": flow.split(args.number, [Path(p).read_text("utf-8") for p in args.part], text)
-            case "spec": flow.give_spec(args.number, text)
-            case "built": flow.built(args.number, text)
-            case "verdict": flow.verdict(args.number, args.agent, args.result, args.rev, text)
+            case "spec": flow.give_spec(args.number, text, args.used, args.wrong)
+            case "built": flow.built(args.number, text, args.used, args.wrong)
+            case "verdict": flow.verdict(args.number, args.agent, args.result, args.rev, text, args.cause, args.again,
+                                         args.used, args.wrong)
             case "comment": flow.note(args.number, text)
             case "human": flow.human(args.number, text)
             case "send": flow.send(args.number, args.stage, args.comment, text)
             case "approve": flow.approve(args.number, args.comment, text, args.agent)
             case "picture": flow.picture(args.picture, args.alt)
             case "watch": flow.watch()
+            case "retro": flow.retro(args.numbers, args.days, args.as_json)
             case "labels": flow.labels()
     except Refused as err:
         print(f"refused: {err}", file=sys.stderr)

@@ -110,6 +110,16 @@ class DeclaredTest(unittest.TestCase):
             self.assertTrue((HERE / "stations" / f"{name}.md").is_file(), name)
             self.assertIn(f"~/factory/stations/{name}.md", spec["systemPrompt"])
 
+    def test_rules_name_every_cause_and_ask_for_the_history(self):
+        rules = (HERE / "stations" / "README.md").read_text("utf-8")
+        for cause in FLOW["causes"]:
+            self.assertIn(f"`{cause}`", rules)
+        self.assertIn("status <number> --as <you>", rules)
+        for stage in FLOW["stages"]:
+            for agent in stage["agents"]:
+                text = (HERE / "stations" / f"{agent}.md").read_text("utf-8")
+                self.assertEqual("--result" in text, "--cause" in text, agent)
+
     def test_finished_runs_give_their_memory_back(self):
         """A run that is kept open holds its sandbox, and on a small host the next station waits for just that."""
         for name, spec in TRIGGERS.items():
