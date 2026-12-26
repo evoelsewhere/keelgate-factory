@@ -1,5 +1,131 @@
-# What keelgate imports from this repository: Agents, then "Import from repository".
+# What keelgate imports from this repository: Factories, then "Import factory".
 version: 1
 name: Factory
 resources:
   - keelgate
+description: Takes an issue to a pull request that is ready to merge.
+flow:
+  lanes: [On the issue, On the pull request, People and watch]
+  starts:
+    - title: Assigned
+      note: issue, to the bot
+      triggers: [factory-assigned, factory-triage]
+      next:
+        - spec
+        - step: build
+          note: a bug, or small
+    - title: New issue
+      note: of a member
+      triggers: [factory-new]
+      next:
+        - spec
+        - step: build
+          note: a bug, or small
+    - title: Review asked
+      note: pull request
+      triggers: [factory-pull-assigned, factory-pull-review-requested]
+      next: [build-check]
+    - title: Comment
+      note: "@keelgate-bot"
+      triggers: [factory-comment]
+      next: [talk]
+    - title: Every hour
+      note: 08:00 to 22:00
+      triggers: [factory-heartbeat]
+      next: [watch]
+  steps:
+    - id: spec
+      title: Spec
+      kind: work
+      lane: On the issue
+      description: Writes the spec as a comment on the issue, or splits a large issue into parts that are worked on one after the other. A bug skips the spec and goes to Build at once.
+      agents: [scoper]
+      triggers: [factory-spec]
+      next: [spec-check]
+    - id: spec-check
+      title: Spec check
+      kind: check
+      lane: On the issue
+      description: Tests what the spec claims before anything is built. The third fail asks a person.
+      agents: [spec-verifier]
+      triggers: [factory-spec-check]
+      next: [spec-review]
+      returnsTo:
+        step: spec
+        note: fails, twice at most
+    - id: spec-review
+      title: Spec review
+      kind: decide
+      lane: On the issue
+      description: Decides whether the spec is worth building. A person can approve it in place of the agent.
+      agents: [po]
+      triggers: [factory-spec-review]
+      next:
+        - step: build
+          note: spec approved
+      returnsTo:
+        step: spec
+        note: fails, twice at most
+    - id: build
+      title: Build
+      kind: work
+      lane: On the pull request
+      description: Builds the approved spec or fixes the bug, opens the pull request and corrects it when a check fails.
+      agents: [builder]
+      triggers: [factory-build, factory-build-again]
+      next: [build-check]
+    - id: build-check
+      title: Build check
+      kind: check
+      lane: On the pull request
+      description: Two agents run the change and look for harm. Both must pass it. The third fail asks a person.
+      agents: [build-verifier, risk-reviewer]
+      triggers: [factory-build-check, factory-build-check-risk]
+      next: [qa]
+      returnsTo:
+        step: build
+        note: fails, twice at most
+    - id: qa
+      title: QA
+      kind: check
+      lane: On the pull request
+      description: Uses the change the way a person would and shows pictures. A pull request that changes only tests or docs skips it.
+      agents: [qa]
+      triggers: [factory-qa]
+      next: [review]
+      returnsTo:
+        step: build
+        note: fails, twice at most
+    - id: review
+      title: Review
+      kind: decide
+      lane: On the pull request
+      description: Decides whether the result is what was asked for, line by line. A person can accept it in place of the agent.
+      agents: [po]
+      triggers: [factory-review]
+      next:
+        - step: person
+          note: accepted
+      returnsTo:
+        step: build
+        note: fails, twice at most
+    - id: talk
+      title: The agent it asks for
+      kind: work
+      lane: People and watch
+      description: A model reads the comment and chooses the agent whose work it asks for, or the run that does this work right now. When it is not sure, the product owner takes it.
+      agents: [scoper, spec-verifier, po, builder, build-verifier, risk-reviewer, qa]
+    - id: watch
+      title: Watcher
+      kind: watch
+      lane: People and watch
+      description: Looks for tickets that stand still, starts them again once and then asks a person. It also starts the next part of a split issue.
+      agents: [watcher]
+      next:
+        - step: person
+          note: asks
+    - id: person
+      title: A person
+      kind: person
+      lane: People and watch
+      description: Merges the pull request on GitHub, and answers when an agent asks.
