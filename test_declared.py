@@ -32,6 +32,19 @@ class DeclaredTest(unittest.TestCase):
             harness = {"anthropic": "claude-code", "openai": "codex"}.get(spec["model"]["family"], "evo")
             self.assertEqual(spec["framework"], harness, name)
 
+    def test_each_agent_opens_its_sandbox_before_it_reads_its_rules(self):
+        for name, spec in AGENTS.items():
+            prompt = " ".join(spec["systemPrompt"].split())
+            opens, reads = prompt.find("provision_sandbox"), prompt.find("`cat ~/factory/stations/README.md")
+            self.assertTrue(0 <= opens < reads, name)
+            self.assertIn(f"~/factory/stations/{name}.md`", prompt)
+            self.assertTrue((HERE / "stations" / f"{name}.md").exists(), name)
+
+    def test_each_stage_runs_again_when_keelgate_cut_it_off(self):
+        for name, spec in TRIGGERS.items():
+            if "label.name" in spec.get("match", {}) and "agent" in spec:
+                self.assertTrue(spec.get("runAgainOnLoss"), name)
+
     def test_each_stage_starts_its_agents(self):
         started = {(t["match"]["label.name"][0], t["eventType"], agent)
                    for t in TRIGGERS.values() if "label.name" in t.get("match", {}) for agent in agents_of(t)}

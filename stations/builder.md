@@ -13,10 +13,10 @@ You turn an approved spec into one pull request, fix a bug, or correct a pull re
 
     **Another issue without a spec** is small: one place to change, one right answer, and a test or a look that shows that it is done. Check that before you build. If it is not, or if it touches who may do what, a credential, stored data, a public API, a price, a license or a workflow of GitHub Actions, run `python3 ~/factory/flow.py needs-spec <issue> --file why.md` and stop. In doubt it is not small. Otherwise write down what must be true when it is done, and hand that on in your table.
 3.  Look for an open pull request that names the issue before you begin. If there is one, go on with it. If your ticket is a pull request that names no issue, it is a person's: correct what the verdicts name and nothing else.
-4.  Work in a worktree on the branch `factory/<issue>-<slug>`:
+4.  Work in a worktree on the branch `factory/<issue>-<slug>`, in the workspace, where your tools can edit it:
 
     ```bash
-    git -C ~/main worktree add ~/work -b factory/<issue>-<slug> origin/main
+    git -C ~/main worktree add "$WORKSPACE/work" -b factory/<issue>-<slug> origin/main
     ```
 
     When you go on with a pull request, check out its branch instead and merge `origin/main` if it is behind.

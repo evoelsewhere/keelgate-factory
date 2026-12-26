@@ -5,6 +5,8 @@
 # outsider's issue starts nothing. Leave factory-new off if a person should choose the issues.
 # Where the next agent is not certain, for a new issue and for a comment, a model reads the event and the descriptions in
 # agents.yaml and chooses among the candidates. A comment about work in progress goes to the run that does it.
+# A stage starts its run once more when keelgate itself cut the first one off, as a deployment does. The watcher would do
+# it an hour later.
 # test_declared.py holds these to flow.json.
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
 kind: Trigger
@@ -142,6 +144,7 @@ spec:
     repository.full_name: [evoelsewhere/keelgate]
   agent: scoper
   promptTemplate: "Issue {{ issue.number }} reached stage:spec. Do the work of your station."
+  runAgainOnLoss: true
   maxParallel: 1
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -159,6 +162,7 @@ spec:
     repository.full_name: [evoelsewhere/keelgate]
   agent: spec-verifier
   promptTemplate: "Issue {{ issue.number }} reached stage:spec-check. Do the work of your station."
+  runAgainOnLoss: true
   maxParallel: 1
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -176,6 +180,7 @@ spec:
     repository.full_name: [evoelsewhere/keelgate]
   agent: po
   promptTemplate: "Issue {{ issue.number }} reached stage:spec-review. Do the work of your station."
+  runAgainOnLoss: true
   maxParallel: 2
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -193,6 +198,7 @@ spec:
     repository.full_name: [evoelsewhere/keelgate]
   agent: builder
   promptTemplate: "Issue {{ issue.number }} reached stage:build. Do the work of your station."
+  runAgainOnLoss: true
   maxParallel: 1
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -210,6 +216,7 @@ spec:
     repository.full_name: [evoelsewhere/keelgate]
   agent: builder
   promptTemplate: "Pull request {{ pull_request.number }} reached stage:build. Do the work of your station."
+  runAgainOnLoss: true
   maxParallel: 1
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -227,6 +234,7 @@ spec:
     repository.full_name: [evoelsewhere/keelgate]
   agent: build-verifier
   promptTemplate: "Pull request {{ pull_request.number }} reached stage:build-check. Do the work of your station."
+  runAgainOnLoss: true
   maxParallel: 1
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -244,6 +252,7 @@ spec:
     repository.full_name: [evoelsewhere/keelgate]
   agent: risk-reviewer
   promptTemplate: "Pull request {{ pull_request.number }} reached stage:build-check. Do the work of your station."
+  runAgainOnLoss: true
   maxParallel: 1
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -261,6 +270,7 @@ spec:
     repository.full_name: [evoelsewhere/keelgate]
   agent: qa
   promptTemplate: "Pull request {{ pull_request.number }} reached stage:qa. Do the work of your station."
+  runAgainOnLoss: true
   maxParallel: 1
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -278,6 +288,7 @@ spec:
     repository.full_name: [evoelsewhere/keelgate]
   agent: po
   promptTemplate: "Pull request {{ pull_request.number }} reached stage:review. Do the work of your station."
+  runAgainOnLoss: true
   maxParallel: 2
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -304,8 +315,8 @@ spec:
     fallback: po
     joinRuns: true
   promptTemplate: |
-    Comment {{ comment.id }} of {{ comment.user.login }} on ticket {{ issue.number }} mentions the bot. Read
-    ~/factory/stations/comments.md and do what the person asks.
+    Comment {{ comment.id }} of {{ comment.user.login }} on ticket {{ issue.number }} mentions the bot. Run
+    `cat ~/factory/stations/comments.md` and do what the person asks.
 
     {{ comment.body }}
 
