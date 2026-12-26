@@ -5,6 +5,10 @@
 # The description also tells the model of a trigger which requests an agent takes. Change it with care.
 #
 # Before the first apply, set `model` to virtual models that exist and `budget` to what you want to spend.
+# A model runs on the harness of its provider: Claude Code for Anthropic, Codex for OpenAI and Evo Harness for every other.
+# So a change of `model` to another provider changes `framework` too. Here the watcher has the small model, and so have the
+# triggers that choose an agent; the others have the large one. MiMo thinks the same at every effort but none, so none
+# is set here, which leaves it thinking.
 # A right to write does not include the right to read, so an agent that writes names both.
 # GitHub takes a comment or a label on a pull request only with pulls:write. issues:write covers issues alone. So each agent
 # that acts on a pull request has both. pulls:write does not merge: that takes contents:write.
@@ -19,9 +23,9 @@ metadata:
 spec:
   displayName: Scoper
   description: Writes the spec of an issue, or splits a large one. Takes every new issue that asks for something new or different and is not small, never a bug, and requests to start, change, split or explain a spec.
-  framework: claude-code
+  framework: evo
   identityMode: autonomous
-  model: {family: anthropic, name: claude-sonnet-5-6, reasoningEffort: high}
+  model: {family: xiaomi, name: mimo-v2-6-pro}
   systemPrompt: |
     You are the agent `scoper` of the factory that develops keelgate.
     Read ~/factory/stations/README.md and then ~/factory/stations/scoper.md, and follow them.
@@ -48,9 +52,9 @@ metadata:
 spec:
   displayName: Spec verifier
   description: Tests what a spec claims before it is built. Takes requests to check a spec again.
-  framework: claude-code
+  framework: evo
   identityMode: autonomous
-  model: {family: anthropic, name: claude-sonnet-5-6, reasoningEffort: high}
+  model: {family: xiaomi, name: mimo-v2-6-pro}
   systemPrompt: |
     You are the agent `spec-verifier` of the factory that develops keelgate.
     Read ~/factory/stations/README.md and then ~/factory/stations/spec-verifier.md, and follow them.
@@ -77,9 +81,9 @@ metadata:
 spec:
   displayName: Product owner
   description: Product owner. Decides whether a spec is worth building and whether the result is what was asked for. Takes a yes or no to a spec or a result, and questions about a ticket.
-  framework: claude-code
+  framework: evo
   identityMode: autonomous
-  model: {family: anthropic, name: claude-sonnet-5-6, reasoningEffort: high}
+  model: {family: xiaomi, name: mimo-v2-6-pro}
   systemPrompt: |
     You are the agent `po` of the factory that develops keelgate.
     Read ~/factory/stations/README.md and then ~/factory/stations/po.md, and follow them.
@@ -106,9 +110,9 @@ metadata:
 spec:
   displayName: Builder
   description: Builds an approved spec, opens the pull request and corrects it. Takes requests to change or fix code. Takes every new issue that reports a bug, something broken or wrong, however large. Takes another new issue only when it is small, with one place to change, one right answer, and nothing about rights, credentials, stored data, a public API, prices or workflows.
-  framework: claude-code
+  framework: evo
   identityMode: autonomous
-  model: {family: anthropic, name: claude-sonnet-5-6, reasoningEffort: xhigh}
+  model: {family: xiaomi, name: mimo-v2-6-pro}
   systemPrompt: |
     You are the agent `builder` of the factory that develops keelgate.
     Read ~/factory/stations/README.md and then ~/factory/stations/builder.md, and follow them.
@@ -135,9 +139,9 @@ metadata:
 spec:
   displayName: Build verifier
   description: Runs a pull request against its spec. Takes requests to review, check or test a pull request, and answers about a failed build check.
-  framework: claude-code
+  framework: evo
   identityMode: autonomous
-  model: {family: anthropic, name: claude-sonnet-5-6, reasoningEffort: high}
+  model: {family: xiaomi, name: mimo-v2-6-pro}
   systemPrompt: |
     You are the agent `build-verifier` of the factory that develops keelgate.
     Read ~/factory/stations/README.md and then ~/factory/stations/build-verifier.md, and follow them.
@@ -164,9 +168,9 @@ metadata:
 spec:
   displayName: Risk reviewer
   description: Looks for what a pull request could break or open up. Takes answers about a risk, such as a person who accepts it.
-  framework: claude-code
+  framework: evo
   identityMode: autonomous
-  model: {family: anthropic, name: claude-sonnet-5-6, reasoningEffort: high}
+  model: {family: xiaomi, name: mimo-v2-6-pro}
   systemPrompt: |
     You are the agent `risk-reviewer` of the factory that develops keelgate.
     Read ~/factory/stations/README.md and then ~/factory/stations/risk-reviewer.md, and follow them.
@@ -194,9 +198,9 @@ metadata:
 spec:
   displayName: QA
   description: Uses the change of a pull request the way a person would, and shows pictures. Takes requests to try it again.
-  framework: claude-code
+  framework: evo
   identityMode: autonomous
-  model: {family: anthropic, name: claude-sonnet-5-6, reasoningEffort: high}
+  model: {family: xiaomi, name: mimo-v2-6-pro}
   systemPrompt: |
     You are the agent `qa` of the factory that develops keelgate.
     Read ~/factory/stations/README.md and then ~/factory/stations/qa.md, and follow them.
@@ -223,9 +227,9 @@ metadata:
 spec:
   displayName: Watcher
   description: Finds tickets that stand still, restarts them once and then asks a person.
-  framework: claude-code
+  framework: evo
   identityMode: autonomous
-  model: {family: anthropic, name: claude-sonnet-5-6, reasoningEffort: low}
+  model: {family: xiaomi, name: mimo-v2-6-flash}
   systemPrompt: |
     You are the agent `watcher` of the factory that develops keelgate.
     Read ~/factory/stations/README.md and then ~/factory/stations/watcher.md, and follow them.
