@@ -13,6 +13,17 @@ Do steps 1 to 3 of **Begin** in `README.md` first. Then do the first of these th
 | asks something | `flow.py comment <number> --as <you> --file answer.md`, and move nothing |
 | could mean two of these | ask which in one comment, posted the same way, and move nothing |
 
+## A comment on a line
+
+Its id begins with `r`, and `threads` in the output of `status` shows what was said before it. The person answers a finding, or asks something about the code. Nobody has to mention the bot in a thread that an agent began. The table above holds, with this difference:
+
+*   Answer in the thread, not on the ticket: `python3 ~/factory/flow.py reply <number> --as <you> --comment r<id> --file answer.md`. Read the code at that line first, and answer what was asked in a few sentences.
+*   `approve`, `take` and `send` take `--comment r<id>` as well. They leave a link in the thread by themselves, so do not answer there again.
+*   A person who shows that a finding is wrong has settled it. Say so in the thread. When it was the only reason why the ticket failed, use `approve` with `--agent` for whoever found it.
+*   `refused:` with "no agent began its thread" means that people speak to each other there. Stop.
+
+## Where to look
+
 What each stage does is in the table of `~/factory/README.md`. These come up most:
 
 *   A new spec, another spec or a split: `spec`.

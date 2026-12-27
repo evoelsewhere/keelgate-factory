@@ -17,4 +17,6 @@ Hand on with this table, one row for each statement of **Done when**. `po` decid
 | Done when | What I ran, and how I tried to break it | Result |
 | --- | --- | --- |
 
-`python3 ~/factory/flow.py verdict <number> --agent build-verifier --result pass|fail --rev <rev> --file verdict.md`
+`python3 ~/factory/flow.py verdict <number> --agent build-verifier --result pass|fail --rev <rev> --file verdict.md --lines lines.json`
+
+Put each finding that belongs to a line into `lines.json`, as `README.md` of this folder says under **Hand on**. Leave `--lines` out when there is none.
