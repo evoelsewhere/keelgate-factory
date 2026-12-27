@@ -24,6 +24,7 @@ HUMAN = "needs:human"
 MARK = "<!-- keelgate-flow "
 RECORD = re.compile(r"<!-- keelgate-flow (\{.*\}) -->\s*\Z")
 CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b", re.IGNORECASE)
+HUNK = re.compile(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 MAX_COMMENT = 60000
 PICTURES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 # GitHub takes no larger one.
@@ -32,6 +33,31 @@ MAX_PICTURE = 10 * 1024 * 1024
 
 def is_stage(label):
     return label.startswith((PREFIX, DOING))
+
+
+def shown(patch):
+    """The lines of a file that its diff shows, as (side, number). GitHub takes a comment on no other line."""
+    out, old, new = set(), 0, 0
+    for line in (patch or "").split("\n"):
+        if found := HUNK.match(line):
+            old, new = int(found[1]), int(found[2])
+        elif line.startswith("-"):
+            out.add(("LEFT", old))
+            old += 1
+        elif line.startswith("+"):
+            out.add(("RIGHT", new))
+            new += 1
+        elif line.startswith(" "):
+            out |= {("LEFT", old), ("RIGHT", new)}
+            old, new = old + 1, new + 1
+    return out
+
+
+def comment_id(text):
+    """123 is a comment of the ticket, and r123 one on a line of a pull request, as in GitHub's #discussion_r123."""
+    if not re.fullmatch(r"r?\d+", text):
+        raise argparse.ArgumentTypeError(f"{text} is no id of a comment")
+    return text if text.startswith("r") else int(text)
 
 
 class Refused(Exception):
@@ -265,6 +291,86 @@ class Flow:
                           "as the bots. Records of another account do not count. Correct flow.json.")
         return made
 
+    # ── comments on lines ───────────────────────────────────────────────────
+
+    def signed(self, text):
+        return f"**{self.config['agents'][self.who]}**\n\n{text.strip()}".replace(MARK, "<!- keelgate-flow ")
+
+    def on_lines(self, ticket, remarks):
+        """Posts each remark on its line, all in one review that neither approves nor blocks. Returns those that GitHub
+        takes no comment for, since the diff does not show their line."""
+        files = {f["filename"]: shown(f.get("patch")) for f in self.gh.pages(f"{self.repo}/pulls/{ticket.number}/files")}
+        there = {(c["path"], c["body"]) for c in self.gh.pages(f"{self.repo}/pulls/{ticket.number}/comments")
+                 if c["user"]["login"] in self.config["bots"] and c["original_commit_id"] == ticket.rev}
+        fit, rest = [], []
+        for remark in remarks:
+            path, line, side = remark["path"], remark["line"], remark.get("side", "RIGHT")
+            if (side, line) not in files.get(path, ()):
+                rest.append(remark)
+                continue
+            made = {"path": path, "line": line, "side": side, "body": self.signed(remark["body"])}
+            start = remark.get("start_line", line)
+            if start < line and all((side, n) in files[path] for n in range(start, line)):
+                made |= {"start_line": start, "start_side": side}
+            # A retry after a failed verdict must not say it again.
+            if (path, made["body"]) not in there:
+                fit.append(made)
+        if fit:
+            try:
+                self.gh.call("POST", f"{self.repo}/pulls/{ticket.number}/reviews", {
+                    "commit_id": ticket.rev, "event": "COMMENT", "comments": fit,
+                    "body": self.signed("What I found is on the lines. The verdict is in a comment below.")})
+            except ApiError as err:
+                self.say(f"warning: the remarks are in the verdict, since GitHub did not take them on the lines: {err}")
+                return remarks
+        return rest
+
+    def threads(self, number):
+        """The talk on the lines of a pull request, oldest first. What someone who cannot write to the repository says is
+        left out."""
+        out, trusted = {}, {}
+        for c in self.gh.pages(f"{self.repo}/pulls/{number}/comments"):
+            login = c["user"]["login"]
+            if login not in trusted:
+                trusted[login] = login in self.config["bots"] or self.may_write(login)
+            if not trusted[login]:
+                continue
+            top = c.get("in_reply_to_id") or c["id"]
+            thread = out.setdefault(top, {"id": f"r{top}", "path": c["path"], "line": c.get("line") or c.get("original_line"),
+                                          "outdated": c.get("line") is None, "comments": []})
+            by = next((agent for agent, name in self.config["agents"].items() if c["body"].startswith(f"**{name}**")), login)
+            thread["comments"].append({"id": f"r{c['id']}", "by": by if login in self.config["bots"] else login, "body": c["body"]})
+        return list(out.values())
+
+    def line_comment(self, number, comment):
+        """A comment on a line and the first one of its thread. The thread has to be the factory's: a bot began it, or the
+        comment names the bot. What people say to each other on a line is no order."""
+        found = self.gh.call("GET", f"{self.repo}/pulls/comments/{comment[1:]}")
+        if not found["pull_request_url"].endswith(f"/pulls/{number}"):
+            raise Refused(f"Comment {comment} is not on #{number}.")
+        top = found
+        if found.get("in_reply_to_id"):
+            top = self.gh.call("GET", f"{self.repo}/pulls/comments/{found['in_reply_to_id']}")
+        if top["user"]["login"] not in self.config["bots"] and "@" + self.config["mention"] not in found["body"]:
+            raise Refused(f"Comment {comment} does not mention @{self.config['mention']}, and no agent began its thread.")
+        return found, top
+
+    def reply(self, number, comment, text):
+        """Answers in the thread of a comment on a line. It moves nothing."""
+        if not isinstance(comment, str):
+            raise Refused(f"{comment} is a comment of the ticket. Answer it with `comment`. One on a line begins with r.")
+        _, top = self.line_comment(number, comment)
+        made = self.gh.call("POST", f"{self.repo}/pulls/{number}/comments/{top['id']}/replies", {"body": self.signed(text)})
+        self.say(made["html_url"])
+
+    def tell(self, ticket, comment, made):
+        """Shows in the thread what became of a comment on a line, since the ticket's own comments are far from it."""
+        if isinstance(comment, str):
+            try:
+                self.reply(ticket.number, comment, f"See {made['html_url']}")
+            except ApiError as err:
+                self.say(f"warning: the thread was not answered: {err}")
+
     def label(self, ticket, stage, again=False, doing=False):
         """Makes stage the ticket's only stage label, in one call. GitHub sends the event that starts the next agent
         only when a label is new, so a second run of a stage takes the label off first. The other label of the stage
@@ -406,6 +512,8 @@ class Flow:
             "bug": self.is_bug(ticket), "part_of": ticket.part_of, "parts": ticket.parts,
             "verdicts": {name: ticket.results(name) for name in self.checks(ticket.kind)},
         }
+        if ticket.kind == "pull":
+            out["threads"] = self.threads(number)
         spec = ticket.spec if ticket.kind == "issue" else Ticket(self, ticket.issue).spec if ticket.issue else None
         out["spec"] = spec
         self.say(json.dumps(out, indent=2, ensure_ascii=False))
@@ -430,9 +538,10 @@ class Flow:
         alone = len(agents) == 1
         if not self.half_done(ticket, comment, stage):
             by = self.asked(ticket, comment)
-            self.comment(ticket, f"begins {stage}" if alone else f"starts {stage}",
-                         f"@{by} asked for it." + ("" if alone else f" {self.called(agents)} work on it now. Each posts its own result."),
-                         {"t": "sent", "stage": stage, "by": by, "comment": comment})
+            made = self.comment(ticket, f"begins {stage}" if alone else f"starts {stage}",
+                                f"@{by} asked for it." + ("" if alone else f" {self.called(agents)} work on it now. Each posts its own result."),
+                                {"t": "sent", "stage": stage, "by": by, "comment": comment})
+            self.tell(ticket, comment, made)
         self.label(ticket, stage, again=True, doing=alone)
         if not alone:
             raise Refused(f"{stage} has more than one agent. Each one starts by itself now, you too. Stop here.")
@@ -579,7 +688,7 @@ class Flow:
             # The pull request carries the ticket from here.
             self.unstage(issue)
 
-    def verdict(self, number, agent, result, rev, text):
+    def verdict(self, number, agent, result, rev, text, remarks=()):
         self.who = agent
         ticket = Ticket(self, number)
         stage = ticket.stage
@@ -593,6 +702,11 @@ class Flow:
             raise Refused("Your verdict was not recorded. The new revision gets its own run.")
         if agent not in ticket.results(stage):
             title = "passed" if result == "pass" else "did not pass"
+            if remarks and ticket.kind != "pull":
+                raise Refused(f"#{number} is an issue, which has no lines. Say it all in the verdict.")
+            if rest := self.on_lines(ticket, remarks) if remarks else []:
+                text += "\n\n**On lines that the diff does not show**\n\n" + "\n\n".join(
+                    f"`{r['path']}:{r['line']}`: {r['body'].strip()}" for r in rest)
             self.comment(ticket, f"{stage} {title}", f"{text}\n\n<sub>Judged `{rev[:12]}`.</sub>",
                          {"t": "verdict", "stage": stage, "agent": agent, "result": result, "rev": rev})
         self.settle(number, stage)
@@ -621,7 +735,8 @@ class Flow:
         if target["on"] != ticket.kind and not (ticket.kind == "issue" and stage == "build"):
             raise Refused(f"{stage} is a stage of {'a pull request' if target['on'] == 'pull' else 'an issue'}, and "
                           f"#{number} is not one.")
-        self.comment(ticket, f"sent to {stage}", f"@{by} asked for it.\n\n{text}", {"t": "sent", "stage": stage, "by": by, "comment": comment})
+        made = self.comment(ticket, f"sent to {stage}", f"@{by} asked for it.\n\n{text}", {"t": "sent", "stage": stage, "by": by, "comment": comment})
+        self.tell(ticket, comment, made)
         self.label(ticket, stage, again=True)
 
     def half_done(self, ticket, comment, stage):
@@ -645,9 +760,10 @@ class Flow:
         for agent in instead:
             if agent not in agents:
                 raise Refused(f"{stage} is not a station of {agent}.")
-        self.comment(ticket, f"{stage} approved by a person", f"@{by} said yes, in place of {self.called(instead)}.\n\n{text}",
-                     {"t": "verdict", "stage": stage, "agent": "person", "for": instead, "result": "pass", "rev": ticket.rev,
-                      "by": by, "comment": comment})
+        made = self.comment(ticket, f"{stage} approved by a person", f"@{by} said yes, in place of {self.called(instead)}.\n\n{text}",
+                            {"t": "verdict", "stage": stage, "agent": "person", "for": instead, "result": "pass", "rev": ticket.rev,
+                             "by": by, "comment": comment})
+        self.tell(ticket, comment, made)
         ticket = Ticket(self, number)
         rest = [name for name in ticket.labels if name != HUMAN]
         self.gh.call("PUT", f"{self.repo}/issues/{number}/labels", {"labels": rest})
@@ -672,14 +788,18 @@ class Flow:
         a person asked for something: it has to name the comment, and each comment counts once."""
         if any(record.get("comment") == comment for record in ticket.records):
             raise Refused(f"Comment {comment} was carried out before.")
-        found = self.gh.call("GET", f"{self.repo}/issues/comments/{comment}")
+        on_line = isinstance(comment, str)
+        if on_line:
+            found, _ = self.line_comment(ticket.number, comment)
+        else:
+            found = self.gh.call("GET", f"{self.repo}/issues/comments/{comment}")
+            if not found["issue_url"].endswith(f"/issues/{ticket.number}"):
+                raise Refused(f"Comment {comment} is not on #{ticket.number}.")
         login = found["user"]["login"]
-        if not found["issue_url"].endswith(f"/issues/{ticket.number}"):
-            raise Refused(f"Comment {comment} is not on #{ticket.number}.")
         # GitHub calls the account that posts the comments a user, as it does a person.
         if found["user"]["type"] != "User" or login in self.config["bots"]:
             raise Refused(f"Comment {comment} is not from a person.")
-        if "@" + self.config["mention"] not in found["body"]:
+        if not on_line and "@" + self.config["mention"] not in found["body"]:
             raise Refused(f"Comment {comment} does not mention @{self.config['mention']}.")
         if not self.may_write(login):
             raise Refused(f"@{login} cannot write to the repository.")
@@ -781,7 +901,7 @@ def parser():
     add("status", "print the ticket, its spec and its verdicts as JSON", text=False)
     cmd = add("take", "the agent that a trigger chose: begin with your station, or start the checks of a pull request", text=False)
     cmd.add_argument("--agent", required=True)
-    cmd.add_argument("--comment", type=int, help="the id of the person's comment that asks for it")
+    cmd.add_argument("--comment", type=comment_id, help="the id of the person's comment that asks for it, r123 for one on a line")
     cmd = add("describe", "scoper and builder: fill in the type, priority and effort of an issue", text=False)
     cmd.add_argument("--priority", required=True, choices=("Urgent", "High", "Medium", "Low"))
     cmd.add_argument("--effort", required=True, choices=("High", "Medium", "Low"))
@@ -795,14 +915,19 @@ def parser():
     cmd.add_argument("--agent", required=True)
     cmd.add_argument("--result", required=True, choices=("pass", "fail"))
     cmd.add_argument("--rev", required=True, help="the rev that status printed when you began")
+    cmd.add_argument("--lines", metavar="FILE", help="a JSON list of what you found on lines of the pull request, each with path, line "
+                     "and body, and start_line for more than one line, or side LEFT for a deleted one")
     signed = [add("comment", "any agent: post an answer that moves nothing"), add("human", "any agent: stop and ask a person")]
+    cmd = add("reply", "any agent: answer in the thread of a comment on a line. It moves nothing")
+    signed.append(cmd)
+    cmd.add_argument("--comment", required=True, type=comment_id, help="the id of a comment of the thread, such as r123")
     cmd = add("send", "any agent: send the ticket to the stage that a person asks for")
     signed.append(cmd)
     cmd.add_argument("--stage", required=True)
-    cmd.add_argument("--comment", required=True, type=int, help="the id of the person's comment")
+    cmd.add_argument("--comment", required=True, type=comment_id, help="the id of the person's comment, r123 for one on a line")
     cmd = add("approve", "any agent: record a person's yes in place of an agent's verdict")
     signed.append(cmd)
-    cmd.add_argument("--comment", required=True, type=int, help="the id of the person's comment")
+    cmd.add_argument("--comment", required=True, type=comment_id, help="the id of the person's comment, r123 for one on a line")
     cmd.add_argument("--agent", action="append", default=[],
                      help="whose finding the person accepts, where a stage has more than one agent. Repeat it for both")
     for cmd in signed:
@@ -813,6 +938,21 @@ def parser():
     add("watch", "watcher: move, restart or hand over what stands still", number=False, text=False)
     add("labels", "make the labels in the repository", number=False, text=False)
     return top
+
+
+def remarks(file):
+    """What an agent found on lines, from its file."""
+    if not file:
+        return []
+    try:
+        found = json.loads(Path(file).read_text("utf-8"))
+    except ValueError as err:
+        raise Refused(f"{file} is no JSON: {err}") from err
+    kinds = {"path": str, "line": int, "body": str}
+    if not isinstance(found, list) or not all(isinstance(r, dict) and all(isinstance(r.get(k), t) and r[k] for k, t in kinds.items())
+                                              and isinstance(r.get("start_line", 1), int) for r in found):
+        raise Refused(f"{file} must be a list of objects with path, line and body.")
+    return found
 
 
 def main(argv=None):
@@ -834,8 +974,9 @@ def main(argv=None):
             case "split": flow.split(args.number, [Path(p).read_text("utf-8") for p in args.part], text)
             case "spec": flow.give_spec(args.number, text)
             case "built": flow.built(args.number, text)
-            case "verdict": flow.verdict(args.number, args.agent, args.result, args.rev, text)
+            case "verdict": flow.verdict(args.number, args.agent, args.result, args.rev, text, remarks(args.lines))
             case "comment": flow.note(args.number, text)
+            case "reply": flow.reply(args.number, args.comment, text)
             case "human": flow.human(args.number, text)
             case "send": flow.send(args.number, args.stage, args.comment, text)
             case "approve": flow.approve(args.number, args.comment, text, args.agent)

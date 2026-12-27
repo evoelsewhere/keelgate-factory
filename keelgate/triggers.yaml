@@ -328,6 +328,43 @@ spec:
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
 kind: Trigger
 metadata:
+  name: factory-line-comment
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory
+spec:
+  integration: github-evoelsewhere
+  eventType: pull_request_review_comment
+  match:
+    action: [created]
+    repository.full_name: [evoelsewhere/keelgate]
+  # Without matchContains: an answer to an agent needs no mention of the bot, and the event does not say who began the
+  # thread. flow.py refuses what people say to each other.
+  # The same people as in factory-comment, and no roles, for the same reason.
+  senderRestriction:
+    ids: [khuonghung, manhnguyen24-dev, HungTabe, Phamlong7, ThanhNhan03]
+  routing:
+    model: {family: xiaomi, name: mimo-v2-6-flash}
+    router: chat
+    candidates: [po, builder, build-verifier, risk-reviewer, qa]
+    fallback: po
+    joinRuns: true
+  promptTemplate: |
+    Comment r{{ comment.id }} of {{ comment.user.login }} is on a line of pull request {{ pull_request.number }}. Run
+    `cat ~/factory/stations/comments.md` and do what it says about a comment on a line.
+
+    {{ comment.body }}
+
+    The line: {{ comment.path }}:{{ comment.line }}
+    It answers comment: {{ comment.in_reply_to_id }}
+    The pull request: {{ pull_request.title }}
+    Its labels: {{ pull_request.labels.0.name }} {{ pull_request.labels.1.name }} {{ pull_request.labels.2.name }} {{ pull_request.labels.3.name }}
+
+    {{ comment.diff_hunk }}
+  maxParallel: 2
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
   name: factory-heartbeat
   annotations:
     keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate-factory

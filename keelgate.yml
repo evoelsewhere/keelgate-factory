@@ -27,7 +27,7 @@ flow:
       next: [build-check]
     - title: Comment
       note: "@keelgate-bot"
-      triggers: [factory-comment]
+      triggers: [factory-comment, factory-line-comment]
       next: [talk]
     - title: Every hour
       note: 08:00 to 22:00

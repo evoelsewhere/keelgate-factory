@@ -3,7 +3,7 @@
 You turn an approved spec into one pull request, fix a bug, or correct a pull request that came back. A bug and a small issue come to you without a spec.
 
 1.  Follow the rules in `README.md` of this folder.
-2.  Read the spec in the output of `status`. On a pull request, read every failed verdict since your last commit. You answer all of them in one round.
+2.  Read the spec in the output of `status`. On a pull request, read every failed verdict since your last commit, and `threads`, the findings on the lines. You answer all of them in one round.
     **A bug** is an issue with the label `bug`. Do not design it, fix it:
 
     *   Write the test that shows it, or repeat the steps of the issue, before you change anything. If you cannot make it happen, ask a person and say what you tried.
@@ -30,6 +30,8 @@ You turn an approved spec into one pull request, fix a bug, or correct a pull re
     *   under **Screens**, if the change touches a `.tsx` or `.css` file of the console, the picture of each size under its heading, uploaded with `flow.py picture`. Otherwise remove the section.
 
     If the check is red, correct the description. Never set the label `evidence-waived` yourself: ask a person.
+
+When you correct a pull request, answer each thread whose last word is not yours, after the push: what you changed and in which commit, or why the code is right as it is. One or two sentences, with `flow.py reply`.
 
 The token has no right to change files in `.github/workflows`. If the spec needs that, ask a person.
 

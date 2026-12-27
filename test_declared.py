@@ -60,14 +60,16 @@ class DeclaredTest(unittest.TestCase):
                 self.assertEqual(spec["match"]["repository.full_name"], [FLOW["repo"]], name)
 
     def test_comment_trigger_names_the_bot_and_takes_listed_people_only(self):
-        spec = TRIGGERS["factory-comment"]
-        self.assertEqual(spec["matchContains"]["comment.body"], ["@" + FLOW["mention"]])
-        # The bot is a member of the organization. A role would let its own comments start runs.
-        restriction = spec["senderRestriction"]
-        self.assertNotIn("roles", restriction)
-        self.assertTrue(restriction["ids"])
-        self.assertFalse({i.lower() for i in restriction["ids"]} & {b.lower() for b in FLOW["bots"]})
-        self.assertLessEqual({p.lower() for p in FLOW["people"]}, {i.lower() for i in restriction["ids"]})
+        self.assertEqual(TRIGGERS["factory-comment"]["matchContains"]["comment.body"], ["@" + FLOW["mention"]])
+        # An answer in a thread needs no mention.
+        self.assertNotIn("matchContains", TRIGGERS["factory-line-comment"])
+        for name in ("factory-comment", "factory-line-comment"):
+            # The bot is a member of the organization. A role would let its own comments start runs.
+            restriction = TRIGGERS[name]["senderRestriction"]
+            self.assertNotIn("roles", restriction)
+            self.assertEqual(restriction["ids"], TRIGGERS["factory-comment"]["senderRestriction"]["ids"])
+            self.assertFalse({i.lower() for i in restriction["ids"]} & {b.lower() for b in FLOW["bots"]})
+            self.assertLessEqual({p.lower() for p in FLOW["people"]}, {i.lower() for i in restriction["ids"]})
 
     def test_new_issue_of_a_member_is_routed_as_one_at_triage(self):
         spec = TRIGGERS["factory-new"]
@@ -92,7 +94,7 @@ class DeclaredTest(unittest.TestCase):
 
     def test_only_a_choice_of_one_is_routed(self):
         """A stage of two agents needs both, and a model must not leave one out."""
-        self.assertEqual({n for n, t in TRIGGERS.items() if "routing" in t}, {"factory-assigned", "factory-new", "factory-triage", "factory-comment"})
+        self.assertEqual({n for n, t in TRIGGERS.items() if "routing" in t}, {"factory-assigned", "factory-new", "factory-triage", "factory-comment", "factory-line-comment"})
         for name, spec in TRIGGERS.items():
             if "routing" in spec:
                 self.assertIn(spec["routing"]["fallback"], spec["routing"]["candidates"], name)
@@ -103,6 +105,13 @@ class DeclaredTest(unittest.TestCase):
         self.assertEqual(set(spec["routing"]["candidates"]), set(AGENTS) - {"watcher"})
         self.assertIn("comments.md", spec["promptTemplate"])
         self.assertIn("{{ comment.body }}", spec["promptTemplate"], "the model sees nothing else")
+
+    def test_comment_on_a_line_can_reach_every_agent_of_a_pull_request(self):
+        spec = TRIGGERS["factory-line-comment"]
+        self.assertEqual((spec["eventType"], spec["match"]["action"]), ("pull_request_review_comment", ["created"]))
+        self.assertEqual(set(spec["routing"]["candidates"]), {a for s in FLOW["stages"] if s["on"] == "pull" for a in s["agents"]})
+        for need in ("comments.md", "r{{ comment.id }}", "{{ comment.body }}", "{{ comment.path }}", "{{ comment.diff_hunk }}"):
+            self.assertIn(need, spec["promptTemplate"])
 
     def test_every_agent_has_a_station_and_a_trigger(self):
         self.assertEqual({agent for t in TRIGGERS.values() for agent in agents_of(t)}, set(AGENTS))

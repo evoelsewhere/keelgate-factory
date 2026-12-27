@@ -18,4 +18,6 @@ Give each finding in one row, the worst first, or say what you looked at and fou
 
 Fail it for a harm you can show. When the change is right and its risk is a matter of judgment, do not fail it: ask a person, with `flow.py human`.
 
-Hand on: `python3 ~/factory/flow.py verdict <number> --agent risk-reviewer --result pass|fail --rev <rev> --file verdict.md`
+Hand on: `python3 ~/factory/flow.py verdict <number> --agent risk-reviewer --result pass|fail --rev <rev> --file verdict.md --lines lines.json`
+
+Put each finding that belongs to a line into `lines.json`, as `README.md` of this folder says under **Hand on**. Leave `--lines` out when there is none.
