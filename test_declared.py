@@ -48,9 +48,10 @@ class DeclaredTest(unittest.TestCase):
             self.assertLess(sum(map(len, texts)), 30000, name)
 
     def test_each_agent_opens_its_sandbox_before_it_reads_its_rules(self):
+        """keelgate keeps the home folder of a sandbox for days, so the rules in it are old until they are pulled."""
         for name, spec in AGENTS.items():
             prompt = " ".join(spec["systemPrompt"].split())
-            opens, reads = prompt.find("provision_sandbox"), prompt.find("`cat ~/factory/stations/README.md")
+            opens, reads = prompt.find("provision_sandbox"), prompt.find("`git -C ~/factory pull -q --ff-only; cat ~/factory/stations/README.md")
             self.assertTrue(0 <= opens < reads, name)
             self.assertIn(f"~/factory/stations/{name}.md`", prompt)
             self.assertTrue((HERE / "stations" / f"{name}.md").exists(), name)
