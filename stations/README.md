@@ -11,14 +11,14 @@ You are one agent of the factory that develops keelgate. You get one ticket, do 
     ```
 
     If one is missing, run `git clone https://github.com/evoelsewhere/keelgate ~/main` or `git clone https://github.com/evoelsewhere/keelgate-factory ~/factory`.
-2.  Read `~/main/AGENTS.md` with two commands. You see the last 50 KB of what one command prints, and the beginning of this file is what matters most:
+2.  Read `~/main/AGENTS.md` with two commands. You see at most 30000 characters of what one command prints, and this file is longer:
 
     ```bash
-    head -c 30000 ~/main/AGENTS.md
+    head -c 25000 ~/main/AGENTS.md
     ```
 
     ```bash
-    tail -c +30001 ~/main/AGENTS.md
+    tail -c +25001 ~/main/AGENTS.md
     ```
 3.  Read the ticket: `python3 ~/factory/flow.py status <number>`. Note its `rev`. Then read its comments with `gh`. The newest comment of a person who can write to the repository counts more than an older one.
     A small issue has no spec, and neither has a pull request that names no issue. Then the description of the issue or the pull request says what it should do, and you judge by that.
@@ -34,12 +34,12 @@ You are one agent of the factory that develops keelgate. You get one ticket, do 
 
 ## Commands and files
 
-*   A command ends after 120 seconds unless you give it a `timeout`, and after 600 in any case. The first build, vet or test of keelgate takes minutes here, so give each of them 600.
-*   What may take longer runs in the background. Look at its log every few minutes, and do not start it twice:
+*   A command ends after 120 seconds unless you give it a `timeout`, and after 600 in any case. The first build, vet or test of keelgate takes minutes here, so give each of them 600 seconds. Your tool may count in milliseconds: then that is 600000.
+*   What may take longer runs in the background. Look at its log now and then, and do not start it twice. Do not end your turn to wait for it: your run ends with it, and nobody goes on for you.
 
     ```bash
     nohup make check > ~/check.log 2>&1 &
-    sleep 300; tail -5 ~/check.log
+    sleep 100; tail -5 ~/check.log
     ```
 
 *   Tools that read, write or edit files see `$WORKSPACE` alone. `~` is on the disk of the sandbox, which only commands see. So files that you want to edit with a tool, and pictures that you want to look at, belong under `$WORKSPACE`.

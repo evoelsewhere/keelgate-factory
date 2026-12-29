@@ -34,6 +34,12 @@ class DeclaredTest(unittest.TestCase):
             harness = {"anthropic": "claude-code", "openai": "codex"}.get(spec["model"]["family"], "evo")
             self.assertEqual(spec["framework"], harness, name)
 
+    def test_what_an_agent_reads_first_fits_into_one_output(self):
+        """Claude Code shows 30000 characters of a command, and only the beginning of one that prints more."""
+        for name in AGENTS:
+            texts = [(HERE / "stations" / f"{file}.md").read_text("utf-8") for file in ("README", name)]
+            self.assertLess(sum(map(len, texts)), 30000, name)
+
     def test_each_agent_opens_its_sandbox_before_it_reads_its_rules(self):
         for name, spec in AGENTS.items():
             prompt = " ".join(spec["systemPrompt"].split())

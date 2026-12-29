@@ -30,8 +30,9 @@ MAX_COMMENT = 60000
 PICTURES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 # GitHub takes no larger one.
 MAX_PICTURE = 10 * 1024 * 1024
-# An agent sees the last 50 KB of what a command prints, and nothing of what came before.
-MAX_SHOWN = 40000
+# Claude Code shows an agent at most 30000 characters of what a command prints, Evo Harness the last 50 KB. What the end of
+# the list says comes on top of this.
+MAX_SHOWN = 25000
 
 
 def is_stage(label):

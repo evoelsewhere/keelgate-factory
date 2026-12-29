@@ -1235,13 +1235,13 @@ class SkillsTest(Board):
         self.gh.issue(1, "bug", "stage:build")
         self.with_skills()
         for name in self.needed(1, "builder"):
-            self.write(name, f"Text of {name}. " + "é" * 7000)
+            self.write(name, f"Text of {name}. " + "é" * 1500)
         seen, rounds = "", 0
         while "more =====" in (out := self.show(1, "builder")):
-            self.assertLess(len(out.encode()), 48000)
+            self.assertLess(len(out.encode()), 30000)
             seen, rounds = seen + out, rounds + 1
             self.assertLess(rounds, 20)
-        self.assertLess(len(out.encode()), 48000)
+        self.assertLess(len(out.encode()), 30000)
         self.assertGreater(rounds, 0)
         seen += out
         for name in self.needed(1, "builder"):
