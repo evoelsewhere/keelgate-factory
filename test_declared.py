@@ -1,6 +1,8 @@
 """Holds the declared agents and triggers to flow.json. A stage without its trigger would stop every ticket there."""
 
 import json
+import os
+import re
 import unittest
 from pathlib import Path
 
@@ -167,6 +169,36 @@ class DeclaredTest(unittest.TestCase):
             connection = spec["connectors"][0]["connection"]
             here = [s for s in spec["scopes"] if f":{repo}:" in s]
             self.assertEqual(here, [f"connection:{connection}:contents:{repo}:read"], name)
+
+    def test_each_station_but_the_watcher_has_skills(self):
+        rules = FLOW["skills"]
+        self.assertEqual({agent for rule in rules["read"] for agent in rule["agents"]}, set(AGENTS) - {"watcher"})
+        self.assertLessEqual({agent for group in rules["fits"] for agent in group["agents"]}, set(AGENTS))
+        for rule in rules["read"]:
+            self.assertLessEqual(set(rule), {"agents", "names", "on", "bug", "failed", "files"})
+            self.assertLessEqual(rule.get("failed", 0), FLOW["returns"], "a ticket never comes back that often")
+
+    def test_a_station_names_only_skills_that_its_agent_gets(self):
+        rules = FLOW["skills"]
+        known = {n for r in rules["read"] for n in r["names"]} | {n for g in rules["fits"] for n in g["names"]} | set(rules["aside"])
+        for agent in AGENTS:
+            text = (HERE / "stations" / f"{agent}.md").read_text("utf-8")
+            own = {n for r in rules["read"] if agent in r["agents"] for n in r["names"]}
+            own |= {n for g in rules["fits"] if agent in g["agents"] for n in g["names"]}
+            named = {n for n in re.findall(r"[*`]{1,2}([a-z]+(?:-[a-z]+)*)[*`]{1,2}", text) if n in known}
+            self.assertLessEqual(named, own, agent)
+
+    @unittest.skipUnless(os.environ.get("KEELGATE"), "set KEELGATE to a checkout of keelgate")
+    def test_every_skill_of_keelgate_has_its_place(self):
+        """A new one is given to a station, or put aside with the reason. Otherwise nobody would ever read it."""
+        folder = Path(os.environ["KEELGATE"]) / ".claude/skills"
+        there = {p.parent.name for p in folder.glob("*/SKILL.md")}
+        rules = FLOW["skills"]
+        used = {n for r in rules["read"] for n in r["names"]} | {n for g in rules["fits"] for n in g["names"]}
+        for name in used:
+            self.assertTrue((folder / (f"{name}.md" if "/" in name else f"{name}/SKILL.md")).is_file(), name)
+        self.assertEqual({n for n in used if "/" not in n} | set(rules["aside"]), there)
+        self.assertFalse(used & set(rules["aside"]))
 
 
 if __name__ == "__main__":

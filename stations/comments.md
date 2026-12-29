@@ -8,7 +8,7 @@ Do steps 1 to 3 of **Begin** in `README.md` first. Then do the first of these th
 | --- | --- |
 | speaks about work that you do in this run already | nothing. Take it into account and go on |
 | accepts a spec, a risk or a result at a check, or says yes to what a check asked | `flow.py approve <number> --as <you> --comment <id> --file note.md`. At `build-check` add `--agent risk-reviewer` or `--agent build-verifier` for the finding they accept, or both. Then stop |
-| wants something that your station does, or answers a question that you asked | `flow.py take <number> --agent <you> --comment <id>`. Then work as your station says |
+| wants something that your station does, or answers a question that you asked | `flow.py take <number> --agent <you> --comment <id>`. Then do step 5 of **Begin** and work as your station says |
 | wants something that another station does | `flow.py send <number> --as <you> --stage <stage> --comment <id> --file note.md`. Its agent starts by itself. Then stop |
 | asks something | `flow.py comment <number> --as <you> --file answer.md`, and move nothing |
 | could mean two of these | ask which in one comment, posted the same way, and move nothing |

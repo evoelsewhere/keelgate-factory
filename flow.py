@@ -29,6 +29,8 @@ MAX_COMMENT = 60000
 PICTURES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 # GitHub takes no larger one.
 MAX_PICTURE = 10 * 1024 * 1024
+# An agent sees the last 50 KB of what a command prints, and nothing of what came before.
+MAX_SHOWN = 40000
 
 
 def is_stage(label):
@@ -205,9 +207,35 @@ class Ticket:
         return count
 
 
+class Skills:
+    """The skills of the developed repository, and which of them this sandbox has read. flow.json says who reads what."""
+
+    def __init__(self, config, home=None):
+        home = home or Path.home()
+        self.folder = Path(config["from"].replace("~", str(home), 1))
+        self.log = home / ".factory-skills"
+
+    def file(self, name):
+        """A name with a slash is a file of a skill, such as a playbook."""
+        return self.folder / (f"{name}.md" if "/" in name else f"{name}/SKILL.md")
+
+    def exists(self, name):
+        return self.file(name).is_file()
+
+    def text(self, name):
+        return re.sub(r"\A---\n.*?\n---\n", "", self.file(name).read_text("utf-8"), flags=re.DOTALL).strip()
+
+    def seen(self):
+        return set(self.log.read_text("utf-8").split()) if self.log.exists() else set()
+
+    def saw(self, names):
+        with self.log.open("a", encoding="utf-8") as log:
+            log.writelines(f"{name}\n" for name in names)
+
+
 class Flow:
-    def __init__(self, config, gh, say=print):
-        self.config, self.gh, self.say = config, gh, say
+    def __init__(self, config, gh, say=print, skills=None):
+        self.config, self.gh, self.say, self.skills = config, gh, say, skills
         self.repo = f"/repos/{config['repo']}"
         # The agent that runs the command. Its name heads each comment.
         self.who = None
@@ -257,11 +285,16 @@ class Flow:
         rule = self.stage(name).get("skip")
         if not rule or ticket.kind != "pull" or any(r["t"] == "sent" and r["stage"] == name for r in ticket.records):
             return None
+        files = self.files_of(ticket)
+        plain = all(any(re.search(where, path) for where in rule["where"]) for path in files)
+        return rule["files"] if files and plain else None
+
+    def files_of(self, ticket):
+        """The paths a pull request changes. An issue has none."""
         if ticket.files is None:
-            found = self.gh.pages(f"{self.repo}/pulls/{ticket.number}/files")
+            found = self.gh.pages(f"{self.repo}/pulls/{ticket.number}/files") if ticket.kind == "pull" else []
             ticket.files = {path for f in found for path in (f["filename"], f.get("previous_filename")) if path}
-        plain = all(any(re.search(where, path) for where in rule["where"]) for path in ticket.files)
-        return rule["files"] if ticket.files and plain else None
+        return ticket.files
 
     def is_bug(self, ticket):
         """A bug gets no spec and begins at build. The label is on the issue."""
@@ -270,6 +303,60 @@ class Flow:
             item = self.gh.call("GET", f"{self.repo}/issues/{ticket.issue}")
             labels = [label["name"] for label in item["labels"]]
         return self.config["bug"] in labels
+
+    # ── skills ──────────────────────────────────────────────────────────────
+
+    def skills_for(self, ticket, agent):
+        """The skills an agent must read for a ticket, in the order of flow.json."""
+        names = {}
+        for rule in self.config["skills"]["read"]:
+            if (agent in rule["agents"] and rule.get("on", ticket.kind) == ticket.kind
+                    and len(ticket.failed_revisions()) >= rule.get("failed", 0)
+                    and ("files" not in rule or any(re.search(rule["files"], path) for path in self.files_of(ticket)))
+                    and ("bug" not in rule or rule["bug"] == self.is_bug(ticket))):
+                names.update(dict.fromkeys(rule["names"]))
+        return list(names)
+
+    def unread(self, ticket, agent):
+        """What is left to read. A skill that the developed repository dropped holds up nobody."""
+        seen = self.skills.seen()
+        return [name for name in self.skills_for(ticket, agent) if name not in seen and self.skills.exists(name)]
+
+    def ready(self, ticket, agent):
+        """Refuses to take work from an agent that left out a skill of its station."""
+        if self.skills and (left := self.unread(ticket, agent)):
+            raise Refused(f"You have not read {', '.join(left)}. Run `python3 ~/factory/flow.py skills {ticket.number} --agent {agent}`, "
+                          "hold your work against them and correct it. Then run this command again.")
+
+    def show_skills(self, number, agent, names=()):
+        """Prints the skills an agent has not read yet, as many as it can see at once, or those it names."""
+        if agent not in self.config["agents"]:
+            raise Refused(f"{agent} is no agent of the factory. Its agents are {', '.join(self.config['agents'])}.")
+        if gone := [name for name in names if not self.skills.exists(name)]:
+            raise Refused(f"There is no skill {', '.join(gone)}.")
+        ticket = Ticket(self, number)
+        left = list(names) or self.unread(ticket, agent)
+        out = [] if names or self.skills.seen() else [Path(__file__).with_name("stations").joinpath("skills.md").read_text("utf-8").strip()]
+        shown = []
+        for name in left:
+            text = f"===== {name} =====\n\n{self.skills.text(name)}"
+            if shown and len("\n\n".join([*out, text]).encode()) > MAX_SHOWN:
+                break
+            out.append(text)
+            shown.append(name)
+        again = f"python3 ~/factory/flow.py skills {number} --agent {agent}"
+        if rest := left[len(shown):]:
+            out.append(f"===== {len(rest)} more =====\n\nRun `{again}{''.join(f' --name {name}' for name in rest) if names else ''}` again for {', '.join(rest)}.")
+        elif not names:
+            fits = {name: when for group in self.config["skills"]["fits"] if agent in group["agents"] for name, when in group["names"].items()}
+            fits = {name: when for name, when in fits.items() if name not in self.skills_for(ticket, agent) and self.skills.exists(name)}
+            if not shown:
+                out.append("You have read every skill of your station for this ticket.")
+            if fits:
+                out.append(f"===== When it fits =====\n\nRead one with `{again} --name <name>` as soon as its case comes up:\n\n"
+                           + "\n".join(f"- {name}: {when}" for name, when in fits.items()))
+        self.say("\n\n".join(out))
+        self.skills.saw(shown)
 
     # ── writing ─────────────────────────────────────────────────────────────
 
@@ -664,6 +751,7 @@ class Flow:
     def give_spec(self, number, text):
         self.who = "scoper"
         ticket = self.at(number, "spec")
+        self.ready(ticket, "scoper")
         self.comment(ticket, "spec", text, {"t": "spec"})
         ticket = Ticket(self, number)
         self.label(ticket, self.target(ticket))
@@ -682,6 +770,7 @@ class Flow:
             raise Refused(f"#{number} is at {ticket.stage} and #{issue.number} at {issue.stage}. Neither is at build.")
         if any("fail" in ticket.results(name).values() for name in self.checks("pull")):
             raise Refused(f"The commit {ticket.rev} already failed. Push the correction first.")
+        self.ready(ticket, "builder")
         self.comment(ticket, "built", text, {"t": "built", "rev": ticket.rev})
         self.label(ticket, self.target(ticket))
         if issue and issue.stage:
@@ -701,6 +790,7 @@ class Flow:
                 self.label(ticket, target, again=target == stage)
             raise Refused("Your verdict was not recorded. The new revision gets its own run.")
         if agent not in ticket.results(stage):
+            self.ready(ticket, agent)
             title = "passed" if result == "pass" else "did not pass"
             if remarks and ticket.kind != "pull":
                 raise Refused(f"#{number} is an issue, which has no lines. Say it all in the verdict.")
@@ -899,6 +989,9 @@ def parser():
         return cmd
 
     add("status", "print the ticket, its spec and its verdicts as JSON", text=False)
+    cmd = add("skills", "print the skills that your station needs for this ticket and that you have not read yet", text=False)
+    cmd.add_argument("--agent", required=True)
+    cmd.add_argument("--name", action="append", default=[], help="print this skill instead. Repeat it for more")
     cmd = add("take", "the agent that a trigger chose: begin with your station, or start the checks of a pull request", text=False)
     cmd.add_argument("--agent", required=True)
     cmd.add_argument("--comment", type=comment_id, help="the id of the person's comment that asks for it, r123 for one on a line")
@@ -958,7 +1051,7 @@ def remarks(file):
 def main(argv=None):
     args = parser().parse_args(argv)
     config = json.loads(Path(os.environ.get("FLOW_CONFIG", Path(__file__).with_name("flow.json"))).read_text("utf-8"))
-    flow = Flow(config, GitHub())
+    flow = Flow(config, GitHub(), skills=Skills(config["skills"]))
     try:
         text = Path(args.file).read_text("utf-8").strip() if getattr(args, "file", None) else ""
         if getattr(args, "file", None) and not text:
@@ -968,6 +1061,7 @@ def main(argv=None):
             raise Refused(f"{flow.who} is no agent of the factory. Its agents are {', '.join(config['agents'])}.")
         match args.command:
             case "status": flow.status(args.number)
+            case "skills": flow.show_skills(args.number, args.agent, args.name)
             case "take": flow.take(args.number, args.agent, args.comment)
             case "describe": flow.describe(args.number, args.priority, args.effort)
             case "needs-spec": flow.needs_spec(args.number, text)

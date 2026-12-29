@@ -171,7 +171,7 @@ class FakeGitHub:
         raise ApiError(404, "no such project")
 
 
-class FlowTest(unittest.TestCase):
+class Board(unittest.TestCase):
     def setUp(self):
         self.gh, self.said = FakeGitHub(), []
         self.config = copy.deepcopy(CONFIG)
@@ -195,6 +195,8 @@ class FlowTest(unittest.TestCase):
     def push(self, number, letter):
         self.gh.items[number]["pull"]["head"]["sha"] = letter * 40
 
+
+class FlowTest(Board):
     # ── the way through ─────────────────────────────────────────────────────
 
     def test_ticket_goes_from_spec_to_merge(self):
@@ -1111,6 +1113,151 @@ class FlowTest(unittest.TestCase):
             code = module.main(["spec", "1", "--file", __file__ + ".missing"])
         self.assertEqual(code, 1)
         self.assertIn("error:", err.getvalue())
+
+
+
+class SkillsTest(Board):
+    """Who has to read what, and that work is not taken before it was read."""
+
+    def setUp(self):
+        super().setUp()
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.home = Path(home.name)
+        rules = self.config["skills"]
+        for name in {n for r in rules["read"] for n in r["names"]} | {n for g in rules["fits"] for n in g["names"]}:
+            self.write(name, f"Text of {name}.")
+        self.skills = module.Skills(rules, self.home)
+
+    def write(self, name, text):
+        path = self.home / "main/.claude/skills" / (f"{name}.md" if "/" in name else f"{name}/SKILL.md")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"---\nname: x\ndescription: y\n---\n\n{text}\n\n---\n\nEnd.\n", "utf-8")
+
+    def needed(self, number, agent):
+        return self.flow.skills_for(module.Ticket(self.flow, number), agent)
+
+    def show(self, number, agent, *names):
+        self.said.clear()
+        self.flow.show_skills(number, agent, names)
+        return self.said[-1]
+
+    def with_skills(self):
+        self.flow.skills = self.skills
+
+    def test_bug_and_feature_have_their_own_playbook(self):
+        self.gh.issue(1, "bug", "stage:build")
+        self.gh.issue(3, "enhancement", "stage:build")
+        bug, feature = self.needed(1, "builder"), self.needed(3, "builder")
+        self.assertIn("keel-mode/playbooks/bug-fix", bug)
+        self.assertIn("tdd", bug)
+        self.assertNotIn("keel-mode/playbooks/feature", bug)
+        self.assertIn("keel-mode/playbooks/feature", feature)
+        self.assertNotIn("tdd", feature)
+        self.assertEqual(len(bug), len(set(bug)))
+
+    def test_files_of_a_pull_request_bring_their_skills(self):
+        self.at_build()
+        self.with_skills()
+        self.gh.items[2]["files"] = [{"filename": "frontend/src/components/row.tsx"}]
+        self.assertNotIn("- ui-component: ", self.show(2, "builder"), "what was printed is not offered again")
+        for path, wanted in (("frontend/src/components/row.tsx", {"ui-component", "typescript-best-practices"}),
+                             ("frontend/src/components/row.test.tsx", {"typescript-best-practices"}),
+                             ("frontend/src/lib/time.ts", {"typescript-best-practices"}),
+                             ("backend/internal/triggers/alert_recovery_postgres.go", {"principle-make-operations-idempotent"}),
+                             ("README.md", set())):
+            with self.subTest(path):
+                self.gh.items[2]["files"] = [{"filename": path}]
+                got = set(self.needed(2, "builder"))
+                self.assertEqual(got & {"ui-component", "typescript-best-practices", "principle-make-operations-idempotent"}, wanted)
+
+    def test_each_return_brings_another_look(self):
+        self.at_build()
+        self.flow.built(2, "Built.")
+        self.assertNotIn("blast-radius", self.needed(2, "builder"))
+        self.judge(2, "risk-reviewer", "fail")
+        self.judge(2, "build-verifier")
+        self.assertIn("blast-radius", self.needed(2, "builder"))
+        self.assertNotIn("principle-attack-the-premise", self.needed(2, "builder"))
+        self.push(2, "b")
+        self.flow.built(2, "Built again.")
+        self.judge(2, "risk-reviewer", "fail")
+        self.judge(2, "build-verifier")
+        self.assertIn("principle-attack-the-premise", self.needed(2, "builder"))
+
+    def test_po_reads_for_the_station_it_is_at(self):
+        self.at_build()
+        self.assertIn("principle-subtract-before-you-add", self.needed(1, "po"))
+        self.assertNotIn("principle-subtract-before-you-add", self.needed(2, "po"))
+
+    def test_work_waits_for_the_skills(self):
+        self.at_build()
+        self.with_skills()
+        with self.assertRaisesRegex(Refused, r"tdd|feature.*flow\.py skills 2 --agent builder"):
+            self.flow.built(2, "Built.")
+        self.assertNotIn(2, self.gh.comments)
+        self.show(2, "builder")
+        self.flow.built(2, "Built.")
+        self.assertEqual(self.labels(2), ["stage:build-check"])
+        with self.assertRaisesRegex(Refused, "blast-radius"):
+            self.judge(2, "risk-reviewer")
+        self.assertEqual(len(self.gh.comments[2]), 1)
+        self.show(2, "risk-reviewer")
+        self.judge(2, "risk-reviewer")
+
+    def test_spec_waits_for_the_skills(self):
+        self.gh.issue(1, "enhancement", "stage:spec")
+        self.with_skills()
+        with self.assertRaisesRegex(Refused, "architect"):
+            self.flow.give_spec(1, "The spec.")
+        self.show(1, "scoper")
+        self.flow.give_spec(1, "The spec.")
+        self.assertEqual(self.labels(1), ["enhancement", "stage:spec-check"])
+
+    def test_skills_are_printed_once_and_the_rules_come_first(self):
+        self.gh.issue(1, "bug", "stage:build")
+        self.with_skills()
+        first = self.show(1, "builder")
+        self.assertTrue(first.startswith("# How you use these skills"))
+        self.assertIn("Text of tdd.", first)
+        self.assertNotIn("description: y", first)
+        self.assertIn("End.", first, "only the head between the first two lines is cut")
+        self.assertIn("- ui-component: ", first, "before there is a pull request, nobody but the agent knows the files")
+        again = self.show(1, "builder")
+        self.assertIn("You have read every skill", again)
+        self.assertNotIn("Text of tdd.", again)
+        self.assertIn("Text of tdd.", self.show(1, "builder", "tdd"), "a named one is printed again")
+
+    def test_no_more_is_printed_than_an_agent_sees(self):
+        self.gh.issue(1, "bug", "stage:build")
+        self.with_skills()
+        for name in self.needed(1, "builder"):
+            self.write(name, f"Text of {name}. " + "é" * 7000)
+        seen, rounds = "", 0
+        while "more =====" in (out := self.show(1, "builder")):
+            self.assertLess(len(out.encode()), 48000)
+            seen, rounds = seen + out, rounds + 1
+            self.assertLess(rounds, 20)
+        self.assertLess(len(out.encode()), 48000)
+        self.assertGreater(rounds, 0)
+        seen += out
+        for name in self.needed(1, "builder"):
+            self.assertEqual(seen.count(f"Text of {name}."), 1, name)
+
+    def test_skill_that_is_gone_holds_up_nobody(self):
+        self.at_build()
+        self.with_skills()
+        (self.home / "main/.claude/skills/unslop/SKILL.md").unlink()
+        self.show(2, "builder")
+        self.flow.built(2, "Built.")
+        with self.assertRaisesRegex(Refused, "There is no skill unslop"):
+            self.show(2, "builder", "unslop")
+
+    def test_only_agents_of_the_factory_have_skills(self):
+        self.at_build()
+        self.with_skills()
+        with self.assertRaisesRegex(Refused, "no agent"):
+            self.show(2, "nobody")
 
 
 if __name__ == "__main__":

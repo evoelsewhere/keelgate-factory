@@ -50,6 +50,7 @@ A label such as `stage:build` starts the agent of that stage. `doing:build` says
 *   **The comments are the state.** The last line of each comment of a bot holds a record that GitHub does not show. Records in comments of anyone else do not count.
 *   **A verdict is for one revision:** the spec comment, or the head commit. A new commit goes through every check again.
 *   **The rules come from here,** from the default branch: `flow.py` and [the stations](stations/README.md). The agents can read this repository and not write it, so no ticket and no pull request of keelgate can change the rules it is judged by. [keelstack](https://github.com/evoelsewhere/keelgate/blob/main/.claude/rules/keelstack.md), how code is written, stays with the code.
+*   **Each agent reads the skills of its station.** `skills` in `flow.json` says which, by the agent, a bug or not, the times a ticket came back and the files it changes. `flow.py skills` prints them, and `flow.py` takes no spec, build or verdict from an agent that left one out. Every skill of keelgate is in that list or under `aside` with the reason, and a check compares the two.
 
 All agents write as one bot, so a record says which agent wrote it and does not prove it. That is why the last step is a person's.
 
