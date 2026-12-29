@@ -33,6 +33,7 @@ class DeclaredTest(unittest.TestCase):
         for name, spec in AGENTS.items():
             harness = {"anthropic": "claude-code", "openai": "codex"}.get(spec["model"]["family"], "evo")
             self.assertEqual(spec["framework"], harness, name)
+            self.assertIn(spec["model"].get("reasoningEffort"), ("medium", "high"), name)
 
     def test_what_an_agent_reads_first_fits_into_one_output(self):
         """Claude Code shows 30000 characters of a command, and only the beginning of one that prints more."""
