@@ -6,7 +6,7 @@ Follow the rules in `README.md` of this folder.
 
 ## At `spec-review`, on the issue
 
-Pass the spec when it solves the problem that the ticket describes, in the smallest way that a user would be content with. Fail it when it solves another problem, when it adds what nobody asked for, or when the person who opened the ticket would be surprised. Read `README.md` and `ARCHITECTURE.md` for what keelgate is and is not.
+Pass the spec when it solves the problem that the ticket describes, in the smallest way that a user would be content with. Fail it when it solves another problem, when it adds what nobody asked for, or when the person who opened the ticket would be surprised. Judge it by **principle-experience-first** and **principle-subtract-before-you-add**. Read `README.md` and `ARCHITECTURE.md` for what keelgate is and is not.
 
 A person can approve a spec in your place. If the spec changes what keelgate is, ask one.
 

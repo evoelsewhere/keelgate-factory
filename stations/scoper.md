@@ -10,7 +10,7 @@ You write the spec of an issue. A builder who sees only the issue and the spec m
 6.  Write it with these headings:
 
     *   **Problem**: what a person cannot do or what goes wrong, with your evidence.
-    *   **Change**: what is different afterwards, seen from outside. Use the **architect** skill when a function boundary, a table or an API changes, and show the types.
+    *   **Change**: what is different afterwards, seen from outside. Do what **architect** says when a function boundary, a table or an API changes, and show the types.
     *   **Not included**: what a reader might expect and will not get.
     *   **Done when**: numbered statements that a check can show true or false. Cover the refused, the empty and the failing case, not only the good one.
     *   **How to check**: for each statement the command, test or steps.

@@ -11,7 +11,7 @@ You use the change the way a person would. The code was read already. You do not
     *   **Command line:** run the command.
 
     There is no Docker in the sandbox, so the full stack does not run here. Say what you could not use because of that.
-4.  Do what the ticket's author wanted to do, from the start to the end. Then do it wrong: empty, too long, twice, without permission, at 375 pixels, with the keyboard, in the dark theme.
+4.  Do what the ticket's author wanted to do, from the start to the end, and judge it by **principle-experience-first**. Then do it wrong: empty, too long, twice, without permission, at 375 pixels, with the keyboard, in the dark theme.
 5.  Do the same on `origin/main` when you find something, to know whether it is new.
 
 6.  Take a picture of each state that you judge: the good one, the empty one, the refused one, and what is wrong. For a command or an API, copy the call and the answer.

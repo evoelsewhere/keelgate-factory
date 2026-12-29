@@ -20,7 +20,8 @@ You turn an approved spec into one pull request, fix a bug, or correct a pull re
     ```
 
     When you go on with a pull request, check out its branch instead and merge `origin/main` if it is behind.
-5.  Follow the playbook that fits, in `~/main/.claude/skills/keel-mode/playbooks`: `bug-fix.md`, `feature.md`, `refactoring.md` or `perf-issue.md`. You carry out the steps yourself. For a bug, the test that fails comes in a commit before the fix.
+5.  Follow the playbook that `flow.py skills` gave you, `bug-fix` or `feature`. For a change of structure alone, or a matter of speed, take `refactoring` or `perf-issue` with `--name keel-mode/playbooks/<name>`. You carry out the steps yourself. For a bug, the test that fails comes in a commit before the fix.
+    When you know which files you change, read what is named for them under **When it fits**: before a component `ui-component`, before other TypeScript `typescript-best-practices`, before a queue, a worker or a table `principle-make-operations-idempotent` and `principle-separate-before-serializing-shared-state`.
 6.  Build what the spec says and nothing beside it. If the spec is wrong, do not build around it: ask a person.
 7.  Run the checks that `AGENTS.md` names for what you touched, and each command under **How to check**. Then run the **no-comments** skill on your diff. If the change can be seen, use it yourself before you hand it on, and take a picture of what changed at 375, 768, 1280 and 1920 pixels, and one of the state before if something looks different now. The rules under **Pictures** apply.
 8.  Commit with `git commit -s` and push the branch. Never force-push after the pull request is open.
@@ -30,6 +31,8 @@ You turn an approved spec into one pull request, fix a bug, or correct a pull re
     *   under **Screens**, if the change touches a `.tsx` or `.css` file of the console, the picture of each size under its heading, uploaded with `flow.py picture`. Otherwise remove the section.
 
     If the check is red, correct the description. Never set the label `evidence-waived` yourself: ask a person.
+
+**When it came back,** do not mend the line that was named and push. Write down why the finding was possible at all, and look for the same mistake in the rest of your change. Then hold the correction against **blast-radius** before you push: what does it do to a row, a lock or a caller that was right before? When it came back twice, begin with **principle-attack-the-premise**: write down the one sentence that both tries assumed, and test that. A smaller change that does without it is often the right one, also when it throws away what you built.
 
 When you correct a pull request, answer each thread whose last word is not yours, after the push: what you changed and in which commit, or why the code is right as it is. One or two sentences, with `flow.py reply`.
 

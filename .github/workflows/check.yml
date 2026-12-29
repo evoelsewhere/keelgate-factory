@@ -14,7 +14,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The skills that flow.json names live there.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: evoelsewhere/keelgate
+          path: keelgate-checkout
+          sparse-checkout: .claude
+          persist-credentials: false
       - name: Run the tests
+        env:
+          KEELGATE: keelgate-checkout
         run: |
           python3 -c 'import yaml' || sudo apt-get install -y python3-yaml
           python3 -m unittest

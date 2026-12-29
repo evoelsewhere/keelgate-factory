@@ -14,6 +14,93 @@
   "project": {"org": "evoelsewhere", "number": 1, "field": "Status"},
   "types": {"bug": "Bug", "enhancement": "Feature", "": "Task"},
   "fields": {"Priority": 44406001, "Effort": 44406004},
+  "skills": {
+    "from": "~/main/.claude/skills",
+    "read": [
+      {"agents": ["scoper"], "names": [
+        "in-your-own-words", "how", "why", "architect", "principle-experience-first", "principle-foundational-thinking",
+        "principle-redesign-from-first-principles", "principle-subtract-before-you-add", "technical-writing", "unslop"]},
+      {"agents": ["spec-verifier"], "names": ["interrogate", "how", "principle-prove-it-works", "principle-test-behavior-not-implementation", "unslop"]},
+      {"agents": ["po"], "names": ["in-your-own-words", "principle-experience-first", "principle-prove-it-works", "unslop"]},
+      {"agents": ["po"], "on": "issue", "names": ["principle-subtract-before-you-add"]},
+      {"agents": ["builder"], "bug": true, "names": ["keel-mode/playbooks/bug-fix", "tdd", "principle-fix-root-causes", "why"]},
+      {"agents": ["builder"], "bug": false, "names": [
+        "keel-mode/playbooks/feature", "how", "architect", "principle-redesign-from-first-principles", "principle-model-the-domain",
+        "principle-experience-first"]},
+      {"agents": ["builder"], "names": [
+        "principle-laziness-protocol", "principle-foundational-thinking", "principle-subtract-before-you-add",
+        "principle-minimize-reader-load", "principle-boundary-discipline", "principle-sequence-verifiable-units",
+        "principle-test-behavior-not-implementation", "principle-prove-it-works", "no-comments", "technical-writing", "unslop"]},
+      {"agents": ["builder"], "failed": 1, "names": ["principle-fix-root-causes", "principle-redesign-from-first-principles", "blast-radius"]},
+      {"agents": ["builder"], "failed": 2, "names": ["principle-attack-the-premise"]},
+      {"agents": ["builder"], "files": "^frontend/.*\\.tsx?$", "names": ["principle-type-system-discipline", "typescript-best-practices"]},
+      {"agents": ["builder"], "files": "^frontend/src/.*(?<!\\.test)(?<!\\.stories)\\.tsx$", "names": ["ui-component"]},
+      {"agents": ["builder"], "files": "^backend/.*(postgres|worker|queue|pending|reconcil|/migrations/)", "names": [
+        "principle-make-operations-idempotent", "principle-separate-before-serializing-shared-state"]},
+      {"agents": ["build-verifier"], "names": ["interrogate", "principle-prove-it-works", "principle-test-behavior-not-implementation", "unslop"]},
+      {"agents": ["build-verifier"], "bug": true, "names": ["principle-fix-root-causes"]},
+      {"agents": ["risk-reviewer"], "names": [
+        "blast-radius", "principle-boundary-discipline", "principle-make-operations-idempotent",
+        "principle-separate-before-serializing-shared-state", "principle-prove-it-works", "unslop"]},
+      {"agents": ["qa"], "names": ["principle-experience-first", "principle-prove-it-works", "unslop"]}
+    ],
+    "fits": [
+      {"agents": ["scoper", "builder"], "names": {
+        "figure-it-out": "the work is large and no playbook fits",
+        "keel-mode/playbooks/prototype": "running something settles which way is right",
+        "principle-exhaust-the-design-space": "nothing like it exists in the code yet",
+        "principle-migrate-callers-then-delete-legacy-apis": "an internal function or type gets a new form while others still call the old one",
+        "principle-outcome-oriented-execution": "a rewrite or a migration goes in phases"}},
+      {"agents": ["scoper"], "names": {
+        "keel-mode/playbooks/investigation": "the issue asks a question, and no code changes",
+        "principle-model-the-domain": "the change adds states, or one more branch to many",
+        "principle-make-operations-idempotent": "it runs amid crashes, restarts and retries",
+        "principle-separate-before-serializing-shared-state": "two actors may write the same row, file or key"}},
+      {"agents": ["builder"], "names": {
+        "ui-component": "you add or change a component of the console",
+        "typescript-best-practices": "you write TypeScript",
+        "keel-mode/playbooks/refactoring": "the structure changes and the behavior does not",
+        "keel-mode/playbooks/perf-issue": "it is too slow, or uses too much",
+        "keel-mode/playbooks/visual-parity": "it must look exactly as before",
+        "keel-mode/playbooks/runtime-forensics": "a bug shows only while it runs, and reading does not explain it",
+        "principle-model-the-domain": "you add a second flag that must agree with the first, or one more branch to many",
+        "principle-type-system-discipline": "you design a type or a signature",
+        "principle-make-operations-idempotent": "it runs amid crashes, restarts and retries",
+        "principle-separate-before-serializing-shared-state": "two actors may write the same row, file or key",
+        "principle-build-the-lever": "the same edit or check comes many times",
+        "principle-encode-lessons-in-structure": "you write the same instruction a second time",
+        "principle-guard-the-context-window": "the work reads many files or long output",
+        "architecture-diagrams": "a diagram under docs/diagrams changes",
+        "show-me-your-work": "the work takes many decisions that a reader must be able to follow"}},
+      {"agents": ["builder", "build-verifier", "qa"], "names": {
+        "benchmark-checklist": "you measure a speed or a size, before you report it",
+        "principle-explain-the-number": "your result is a number"}},
+      {"agents": ["spec-verifier", "build-verifier", "risk-reviewer"], "names": {
+        "why": "you ask why the code is as it is"}},
+      {"agents": ["risk-reviewer"], "names": {
+        "how": "you do not know the part of the code that the change reaches"}},
+      {"agents": ["qa"], "names": {
+        "keel-mode/playbooks/visual-parity": "it must look exactly as before"}}
+    ],
+    "aside": {
+      "keel-mode": "Its list of principles is what this file does, and its rules for subagents and models are those of another tool.",
+      "arena": "Several candidates at once, each with a build of its own. A sandbox has memory for one.",
+      "swarm": "As arena.",
+      "principle-never-block-on-the-human": "stations/README.md says when to ask a person. The rest is decided there.",
+      "bro": "For a chat with a person.",
+      "ketchup": "For a chat with a person.",
+      "teach": "For a chat with a person.",
+      "reframe": "For a chat with a person.",
+      "sharpen": "For a chat with a person.",
+      "correct": "Changes the rules of the repository, which a person starts.",
+      "reflect": "Changes the skills, which a person starts.",
+      "no-prose": "Changes the rules of the repository, which a person starts.",
+      "create-verification-skill": "Makes a skill, which a person starts.",
+      "maintain-verification-skill": "For a skill that keelgate does not have.",
+      "create-formal-verification-skill": "Makes a skill, which a person starts.",
+      "maintain-formal-verification-skill": "For a skill that keelgate does not have."
+    }
+  },
   "stages": [
     {"name": "triage",      "on": "issue", "agents": ["scoper", "builder"], "one": true,  "stuck_minutes": 30,  "status": "In progress"},
     {"name": "parts",       "on": "issue", "agents": [],                                  "stuck_minutes": 0,   "status": "In progress"},
