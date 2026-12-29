@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlencode
@@ -232,6 +233,11 @@ class Skills:
         with self.log.open("a", encoding="utf-8") as log:
             log.writelines(f"{name}\n" for name in names)
 
+    @staticmethod
+    def pause():
+        """Gives `head` the time to close the pipe, so that the next write fails."""
+        time.sleep(0.05)
+
 
 class Flow:
     def __init__(self, config, gh, say=print, skills=None):
@@ -336,7 +342,9 @@ class Flow:
             raise Refused(f"There is no skill {', '.join(gone)}.")
         ticket = Ticket(self, number)
         left = list(names) or self.unread(ticket, agent)
-        out = [] if names or self.skills.seen() else [Path(__file__).with_name("stations").joinpath("skills.md").read_text("utf-8").strip()]
+        rules = Path(__file__).with_name("stations").joinpath("skills.md").read_text("utf-8").strip()
+        out = [] if names or self.skills.seen() else [rules]
+        first = len(out)
         shown = []
         for name in left:
             text = f"===== {name} =====\n\n{self.skills.text(name)}"
@@ -355,8 +363,14 @@ class Flow:
             if fits:
                 out.append(f"===== When it fits =====\n\nRead one with `{again} --name <name>` as soon as its case comes up:\n\n"
                            + "\n".join(f"- {name}: {when}" for name, when in fits.items()))
-        self.say("\n\n".join(out))
-        self.skills.saw(shown)
+        out.append(f"===== End of {len(shown)} skills =====\n\n"
+                   f"Printed: {', '.join(shown) or 'none'}. If one of them is not above in full, run `{again} --name <name>`.")
+        # Agents like to add `| head -60`. A skill counts as read only once what follows it was taken as well.
+        for i, text in enumerate([*out, ""]):
+            self.say(text + "\n" if text else text)
+            self.skills.pause()
+            if 0 < i - first <= len(shown):
+                self.skills.saw([shown[i - first - 1]])
 
     # ── writing ─────────────────────────────────────────────────────────────
 
@@ -1051,7 +1065,7 @@ def remarks(file):
 def main(argv=None):
     args = parser().parse_args(argv)
     config = json.loads(Path(os.environ.get("FLOW_CONFIG", Path(__file__).with_name("flow.json"))).read_text("utf-8"))
-    flow = Flow(config, GitHub(), skills=Skills(config["skills"]))
+    flow = Flow(config, GitHub(), say=lambda text: print(text, flush=True), skills=Skills(config["skills"]))
     try:
         text = Path(args.file).read_text("utf-8").strip() if getattr(args, "file", None) else ""
         if getattr(args, "file", None) and not text:
@@ -1080,6 +1094,10 @@ def main(argv=None):
     except Refused as err:
         print(f"refused: {err}", file=sys.stderr)
         return 3
+    except BrokenPipeError:
+        # The reader took a part and left. Python would complain once more when it closes the output.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 1
     except (ApiError, OSError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 1
