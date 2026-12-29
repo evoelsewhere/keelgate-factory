@@ -3,6 +3,8 @@
 import copy
 import io
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr
@@ -1128,6 +1130,7 @@ class SkillsTest(Board):
         for name in {n for r in rules["read"] for n in r["names"]} | {n for g in rules["fits"] for n in g["names"]}:
             self.write(name, f"Text of {name}.")
         self.skills = module.Skills(rules, self.home)
+        self.skills.pause = lambda: None
 
     def write(self, name, text):
         path = self.home / "main/.claude/skills" / (f"{name}.md" if "/" in name else f"{name}/SKILL.md")
@@ -1140,7 +1143,7 @@ class SkillsTest(Board):
     def show(self, number, agent, *names):
         self.said.clear()
         self.flow.show_skills(number, agent, names)
-        return self.said[-1]
+        return "\n".join(self.said)
 
     def with_skills(self):
         self.flow.skills = self.skills
@@ -1243,6 +1246,27 @@ class SkillsTest(Board):
         seen += out
         for name in self.needed(1, "builder"):
             self.assertEqual(seen.count(f"Text of {name}."), 1, name)
+
+    def test_skill_that_was_cut_off_counts_as_unread(self):
+        """Seen in a run: `flow.py skills 222 --agent risk-reviewer | head -60`."""
+        self.at_build()
+        for name in self.needed(2, "risk-reviewer"):
+            self.write(name, f"Text of {name}.\n" + "line\n" * 50)
+        script = ("import json, sys, pathlib, test_flow as t, flow\n"
+                  "b = t.SkillsTest('test_only_agents_of_the_factory_have_skills'); b.setUp(); b.at_build()\n"
+                  "b.flow.skills = flow.Skills(b.config['skills'], pathlib.Path(sys.argv[1]))\n"
+                  "b.flow.say = lambda text: print(text, flush=True)\n"
+                  "b.flow.show_skills(2, 'risk-reviewer')\n")
+        needed = self.needed(2, "risk-reviewer")
+        for reader, read in ((["head", "-60"], needed[:0]), (["head", "-130"], needed[:1]), (["cat"], needed)):
+            with self.subTest(reader):
+                self.skills.log.unlink(missing_ok=True)
+                writer = subprocess.Popen([sys.executable, "-c", script, str(self.home)], cwd=Path(__file__).parent,
+                                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                subprocess.run(reader, stdin=writer.stdout, stdout=subprocess.DEVNULL, check=True)
+                writer.stdout.close()
+                writer.wait()
+                self.assertEqual(self.skills.seen(), set(read))
 
     def test_skill_that_is_gone_holds_up_nobody(self):
         self.at_build()

@@ -29,7 +29,7 @@ You are one agent of the factory that develops keelgate. You get one ticket, do 
     *   Your prompt says that a pull request was given to the bot: run `python3 ~/factory/flow.py take <number> --agent <you>` and stop. It starts the checks.
     *   Your prompt names a comment: do what `comments.md` of this folder says.
 
-5.  Read the skills of your station: `python3 ~/factory/flow.py skills <number> --agent <you>`. It chooses them by the ticket, the times it came back and the files it changes, and prints them. When it says that there are more, run it again. The end lists others and when each fits: read one when its case comes up.
+5.  Read the skills of your station: `python3 ~/factory/flow.py skills <number> --agent <you>`. It chooses them by the ticket, the times it came back and the files it changes, and prints them. Take the whole output, without `head` or `tail`: a skill that was cut off counts as unread. When it says that there are more, run it again. The end lists others and when each fits: read one when its case comes up.
     `spec`, `built` and `verdict` refuse work while one is unread. After a push the list can grow, since the files are known then.
 
 ## Commands and files
