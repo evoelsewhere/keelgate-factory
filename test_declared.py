@@ -35,6 +35,12 @@ class DeclaredTest(unittest.TestCase):
             self.assertEqual(spec["framework"], harness, name)
             self.assertIn(spec["model"].get("reasoningEffort"), ("medium", "high"), name)
 
+    def test_a_run_may_spend_20_to_50_dollars(self):
+        for name, spec in AGENTS.items():
+            budget = spec["budget"]
+            self.assertTrue(20 <= budget["perRunLimitUSD"] <= 50, name)
+            self.assertLessEqual(budget["perRunLimitUSD"], budget["limitUSD"], name)
+
     def test_what_an_agent_reads_first_fits_into_one_output(self):
         """Claude Code shows 30000 characters of a command, and only the beginning of one that prints more."""
         for name in AGENTS:
