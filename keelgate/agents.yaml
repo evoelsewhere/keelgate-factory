@@ -7,7 +7,7 @@
 # Before the first apply, set `model` to virtual models that exist and `budget` to what you want to spend.
 # A model runs on the harness of its provider: Claude Code for Anthropic, Codex for OpenAI and Evo Harness for every other.
 # So a change of `model` to another provider changes `framework` too. Here every agent, and every trigger that chooses one,
-# has Claude Sonnet 5.6. The builder thinks the longest, and the watcher the least.
+# has Claude Sonnet 5.6. The effort is high, and medium for the watcher. No agent goes above or below these two.
 # A right to write does not include the right to read, so an agent that writes names both.
 # GitHub takes a comment or a label on a pull request only with pulls:write. issues:write covers issues alone. So each agent
 # that acts on a pull request has both. pulls:write does not merge: that takes contents:write.
@@ -117,7 +117,7 @@ spec:
   description: Builds an approved spec, opens the pull request and corrects it. Takes requests to change or fix code. Takes every new issue that reports a bug, something broken or wrong, however large. Takes another new issue only when it is small, with one place to change, one right answer, and nothing about rights, credentials, stored data, a public API, prices or workflows.
   framework: claude-code
   identityMode: autonomous
-  model: {family: anthropic, name: claude-sonnet-5-6, reasoningEffort: xhigh}
+  model: {family: anthropic, name: claude-sonnet-5-6, reasoningEffort: high}
   systemPrompt: |
     You are the agent `builder` of the factory that develops keelgate.
     First call the tool `provision_sandbox`. Your rules are in the home folder of the sandbox, which only commands see: a
@@ -242,7 +242,7 @@ spec:
   description: Finds tickets that stand still, restarts them once and then asks a person.
   framework: claude-code
   identityMode: autonomous
-  model: {family: anthropic, name: claude-sonnet-5-6, reasoningEffort: low}
+  model: {family: anthropic, name: claude-sonnet-5-6, reasoningEffort: medium}
   systemPrompt: |
     You are the agent `watcher` of the factory that develops keelgate.
     First call the tool `provision_sandbox`. Your rules are in the home folder of the sandbox, which only commands see: a
