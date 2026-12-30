@@ -3,6 +3,8 @@
 # factory-dev (5.6 with its agent) and one factory-desk (1.5) fit together, two of factory-dev do not.
 # The setup script clones two default branches: ~/main is keelgate, with the keelstack skills, and ~/factory is this
 # repository, with flow.py and the station rules. It runs with the rights of the agent.
+# Commits carry the address GitHub gives the bot's account, <id>+<login>@users.noreply.github.com: a commit with any
+# other address belongs to no account there.
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
 kind: Environment
 metadata:
@@ -22,6 +24,8 @@ spec:
     # make check scans for secrets with it.
     - {name: gitleaks}
   setupScript: |
+    git config --global user.name keelgate-bot
+    git config --global user.email 372545592+keelgate-bot@users.noreply.github.com
     git clone https://github.com/evoelsewhere/keelgate ~/main
     git clone https://github.com/evoelsewhere/keelgate-factory ~/factory
   egressHosts:
@@ -48,6 +52,8 @@ spec:
   sandboxImage: keelgate-base
   size: {cpu: "1", memory: 512Mi, disk: 5Gi}
   setupScript: |
+    git config --global user.name keelgate-bot
+    git config --global user.email 372545592+keelgate-bot@users.noreply.github.com
     git clone https://github.com/evoelsewhere/keelgate ~/main
     git clone https://github.com/evoelsewhere/keelgate-factory ~/factory
   egressHosts:
