@@ -87,6 +87,12 @@ class DeclaredTest(unittest.TestCase):
             self.assertFalse({i.lower() for i in restriction["ids"]} & {b.lower() for b in FLOW["bots"]})
             self.assertLessEqual({p.lower() for p in FLOW["people"]}, {i.lower() for i in restriction["ids"]})
 
+    def test_who_gives_work_to_the_bot_is_listed(self):
+        """keelgate knows the cause of a run by the list. What a run remembers waits for a person without a known cause."""
+        people = TRIGGERS["factory-comment"]["senderRestriction"]
+        for name in ("factory-assigned", "factory-pull-assigned", "factory-pull-review-requested"):
+            self.assertEqual(TRIGGERS[name]["senderRestriction"], people, name)
+
     def test_new_issue_of_a_member_is_routed_as_one_at_triage(self):
         spec = TRIGGERS["factory-new"]
         self.assertEqual((spec["eventType"], spec["match"]["action"]), ("issues", ["opened"]))
