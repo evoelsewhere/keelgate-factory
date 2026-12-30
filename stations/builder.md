@@ -24,7 +24,7 @@ You turn an approved spec into one pull request, fix a bug, or correct a pull re
     When you know which files you change, read what is named for them under **When it fits**: before a component `ui-component`, before other TypeScript `typescript-best-practices`, before a queue, a worker or a table `principle-make-operations-idempotent` and `principle-separate-before-serializing-shared-state`.
 6.  Build what the spec says and nothing beside it. If the spec is wrong, do not build around it: ask a person.
 7.  Run the checks that `AGENTS.md` names for what you touched, and each command under **How to check**. Then run the **no-comments** skill on your diff. If the change can be seen, use it yourself before you hand it on, and take a picture of what changed at 375, 768, 1280 and 1920 pixels, and one of the state before if something looks different now. The rules under **Pictures** apply.
-8.  Commit with `git commit -s` and push the branch. Never force-push after the pull request is open.
+8.  Commit with `git commit -s` and push the branch. The sandbox already has the name and address for commits: never set `user.name`, `user.email` or `GIT_AUTHOR_*` yourself. Never force-push after the pull request is open.
 9.  Open the pull request against `main`, ready for review, with the repository's template and a line `Closes #<issue>`. The check **Evidence** reads the description and blocks the merge until it has:
 
     *   under **How it was tested**, a code block with each command after `$ ` and what it printed. For a bug: the test failing before the fix and passing after it. Copy real output, never write it yourself.

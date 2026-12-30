@@ -151,6 +151,14 @@ class DeclaredTest(unittest.TestCase):
             self.assertIn(f"https://github.com/{FLOW['repo']} ~/main\n", script)
             self.assertIn(f"https://github.com/{FLOW['repo']}-factory ~/factory\n", script)
 
+    def test_commits_belong_to_the_account_of_the_bot(self):
+        """GitHub links a commit to an account by its address. Without one, each agent makes up its own."""
+        login = FLOW["mention"].lstrip("@")
+        for environment in load("environments.yaml"):
+            script = environment["spec"]["setupScript"]
+            self.assertIn(f"git config --global user.name {login}\n", script)
+            self.assertRegex(script, rf"git config --global user\.email \d+\+{login}@users\.noreply\.github\.com\n")
+
     def test_a_write_comes_with_its_read(self):
         """keelgate matches an action exactly: issues:write alone cannot read an issue."""
         for name, spec in AGENTS.items():
